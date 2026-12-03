@@ -7,11 +7,7 @@
     "mush": "./bin/mush"
   },
   "pi": {
-    "extensions": [
-      "./extensions/mush.ts",
-      "./extensions/vim-editor.ts",
-      "./extensions/guard-secrets.ts"
-    ],
+    "extensions": ["./extensions/mush.ts"],
     "skills": ["./skills"],
     "themes": ["./themes"]
   },

@@ -2,6 +2,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { execSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import guardSecretsExtension from "./guard-secrets.ts";
+import vimEditorExtension from "./vim-editor.ts";
 
 const MUSH_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -54,6 +56,10 @@ function shortGitInfo(cwd: string): string {
 }
 
 export default function mushExtension(pi: ExtensionAPI) {
+	// Compose modular Mush sub-extensions so /reload always picks up new ones live
+	guardSecretsExtension(pi);
+	vimEditorExtension(pi);
+
 	let voiceMode: VoiceMode = "terse";
 
 	// Register Gemini 4 family via Google Generative AI wire protocol

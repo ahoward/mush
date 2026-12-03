@@ -12,7 +12,7 @@ Mush is a live, self-modifying Pi (`pi.dev`) harness in `/home/drawohara/gh/ahow
 - `extensions/mush.ts`: provider (`mush` Gemini 4 family), `/mush`, `/mode`, `/diff`, status bar, voice injection.
 - `extensions/vim-editor.ts`: hardcore Vim modal editor (`CustomEditor`), `.vimrc` orange/red cursor OSC, `/vim`.
 - `extensions/guard-secrets.ts`: `tool_call` secrets guard (ported from `ahoward/me/.claude/hooks/guard-secrets.rb`).
-- `extensions/<name>.ts`: new composable extensions (prefer small focused files; add `-e` to `bin/mush` and `package.json`).
+- `extensions/<name>.ts`: new composable extensions — import and register them inside `extensions/mush.ts` so `/reload` activates them live without restarting.
 - `skills/<name>/SKILL.md`: reusable workflows and institutional memory.
 - `themes/<name>.json`: Pi terminal color themes (validated against Pi's theme schema).
 - `bin/mush`: CLI launcher flags and defaults.
