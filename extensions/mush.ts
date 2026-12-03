@@ -128,6 +128,7 @@ export default function mushExtension(pi: ExtensionAPI) {
 	});
 
 	// Dynamically contribute Mush skills & themes so /reload picks them up live
+	// (--theme in bin/mush also loads themes early so --use-theme works before bindExtensions)
 	pi.on("resources_discover", async () => ({
 		skillPaths: [path.join(MUSH_ROOT, "skills")],
 		themePaths: [path.join(MUSH_ROOT, "themes")],
@@ -175,6 +176,25 @@ export default function mushExtension(pi: ExtensionAPI) {
 				ctx.ui.notify(`mode -> ${voiceMode}`, "info");
 			} else {
 				ctx.ui.notify(`unknown mode "${arg}" — use: terse | wild | robotic`, "warning");
+			}
+		},
+	});
+
+	// /theme — list or switch themes live
+	pi.registerCommand("theme", {
+		description: "List or switch Pi theme live (e.g. /theme mush-alaska, /theme system)",
+		handler: async (args, ctx) => {
+			const name = args.trim();
+			const available = ctx.ui.getAllThemes().map((t) => t.name);
+			if (!name) {
+				ctx.ui.notify(`themes: ${available.join(", ")}`, "info");
+				return;
+			}
+			const res = ctx.ui.setTheme(name);
+			if (res.success) {
+				ctx.ui.notify(`theme -> ${name}`, "info");
+			} else {
+				ctx.ui.notify(`theme failed: ${res.error} (available: ${available.join(", ")})`, "error");
 			}
 		},
 	});
