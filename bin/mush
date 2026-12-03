@@ -12,8 +12,6 @@ MUSH_ROOT="$(cd -P "$(dirname "$SOURCE")/.." && pwd)"
 
 exec "$MUSH_ROOT/node_modules/.bin/pi" \
   -e "$MUSH_ROOT/extensions/mush.ts" \
-  --skill "$MUSH_ROOT/skills" \
-  --theme "$MUSH_ROOT/themes" \
   --provider mush \
   --model gemini-4-neon \
   "$@"

@@ -127,6 +127,12 @@ export default function mushExtension(pi: ExtensionAPI) {
 		updateStatus(ctx);
 	});
 
+	// Dynamically contribute Mush skills & themes so /reload picks them up live
+	pi.on("resources_discover", async () => ({
+		skillPaths: [path.join(MUSH_ROOT, "skills")],
+		themePaths: [path.join(MUSH_ROOT, "themes")],
+	}));
+
 	// Inject active voice mode into structured prompt sections (preserves prompt cache)
 	pi.on("before_agent_start", async (event) => {
 		event.systemPromptOptions.sections["mush-voice"] = VOICE_PROMPTS[voiceMode];
