@@ -1,13 +1,17 @@
 {
   "name": "mush",
-  "version": "0.1.0",
-  "description": "🐺🫎 Mush — an Alaskan, self-modifying Pi coding agent harness powered by Gemini 4 Neon",
+  "version": "0.2.0",
+  "description": "Mush — ahoward's self-modifying Pi coding harness (Vim modal editor, secrets guard, Gemini 4)",
   "type": "module",
   "bin": {
     "mush": "./bin/mush"
   },
   "pi": {
-    "extensions": ["./extensions/mush.ts"],
+    "extensions": [
+      "./extensions/mush.ts",
+      "./extensions/vim-editor.ts",
+      "./extensions/guard-secrets.ts"
+    ],
     "skills": ["./skills"],
     "themes": ["./themes"]
   },
@@ -17,6 +21,7 @@
     "pi-extension",
     "gemini",
     "neon",
+    "vim",
     "harness",
     "mush"
   ],

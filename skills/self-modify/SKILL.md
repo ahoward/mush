@@ -1,24 +1,27 @@
 ---
 name: self-modify
-description: Evolve Mush in place — add tools, commands, status widgets, themes, or skills to this Pi harness and reload live.
+description: Evolve Mush in place — add tools, commands, vim bindings, guard hooks, themes, or skills to this Pi harness and reload live. Use when the operator asks to change how Mush looks, behaves, or works.
 ---
 
-# Self-Modifying Mush 🐺🫎
+# Self-Modifying Mush
 
-Mush is a live, self-modifying Pi (`pi.dev`) harness. When the human asks you to change how you behave, look, or work:
+Mush is a live, self-modifying Pi (`pi.dev`) harness in `/home/drawohara/gh/ahoward/mush`.
 
-1. **Locate the right file** in the Mush repo:
-   - `extensions/mush.ts` (or a new file under `extensions/`): custom tools (`pi.registerTool`), slash commands (`pi.registerCommand`), event hooks (`pi.on(...)`), status widgets (`ctx.ui.setStatus`), or custom model providers (`pi.registerProvider`).
-   - `skills/<name>/SKILL.md`: reusable workflows and instructions.
-   - `themes/<name>.json`: terminal color themes.
-   - `bin/mush`: CLI launcher flags and defaults.
-   - `AGENTS.md`: core identity and rules.
+## Layout
 
-2. **Make the edit cleanly** using `read`, `edit`, or `write`.
-   - Never hardcode API keys or secrets. Read them from environment variables (e.g. `$GEMINI_API_KEY`).
-   - Keep `extensions/mush.ts` valid TypeScript that Pi can load directly.
+- `extensions/mush.ts`: provider (`mush` Gemini 4 family), `/mush`, `/mode`, `/diff`, status bar, voice injection.
+- `extensions/vim-editor.ts`: hardcore Vim modal editor (`CustomEditor`), `.vimrc` orange/red cursor OSC, `/vim`.
+- `extensions/guard-secrets.ts`: `tool_call` secrets guard (ported from `ahoward/me/.claude/hooks/guard-secrets.rb`).
+- `extensions/<name>.ts`: new composable extensions (prefer small focused files; add `-e` to `bin/mush` and `package.json`).
+- `skills/<name>/SKILL.md`: reusable workflows and institutional memory.
+- `themes/<name>.json`: Pi terminal color themes (validated against Pi's theme schema).
+- `bin/mush`: CLI launcher flags and defaults.
+- `AGENTS.md`: core constitution and rules.
 
-3. **Verify before finishing**:
-   - Check that `pi` still loads the extension cleanly (e.g. `./bin/mush --list-models | grep neon`).
+## Workflow
 
-4. **Tell the human to run `/reload`** so the new capability activates immediately in the running session.
+1. Read relevant Pi docs under `node_modules/@earendil-works/pi-coding-agent/docs/` before touching unfamiliar APIs.
+2. Edit cleanly (`edit` or `write`). Never hardcode secrets; consume by reference.
+3. Verify the harness loads cleanly:
+   `./bin/mush --list-models`
+4. Tell the operator to run `/reload` so the change takes effect live.
