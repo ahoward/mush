@@ -1,0 +1,27 @@
+{
+  "name": "mush",
+  "version": "0.1.0",
+  "description": "🐺🫎 Mush — an Alaskan, self-modifying Pi coding agent harness powered by Gemini 4 Neon",
+  "type": "module",
+  "bin": {
+    "mush": "./bin/mush"
+  },
+  "pi": {
+    "extensions": ["./extensions/mush.ts"],
+    "skills": ["./skills"],
+    "themes": ["./themes"]
+  },
+  "keywords": [
+    "pi-package",
+    "pi-coding-agent",
+    "pi-extension",
+    "gemini",
+    "neon",
+    "harness",
+    "mush"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "latest"
+  }
+}

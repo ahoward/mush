@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve repo root even when invoked through a symlink
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+MUSH_ROOT="$(cd -P "$(dirname "$SOURCE")/.." && pwd)"
+
+exec "$MUSH_ROOT/node_modules/.bin/pi" \
+  -e "$MUSH_ROOT/extensions/mush.ts" \
+  --provider mush \
+  --model gemini-4-neon \
+  "$@"
