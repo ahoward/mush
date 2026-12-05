@@ -2,7 +2,7 @@
 
 Personal, self-modifying **[Pi (`pi.dev`)](https://pi.dev)** coding harness for **Ara T. Howard** (`ahoward`), powered by the **Gemini 4** family (`mush/gemini-4-neon` default).
 
-**Architecture & Roadmap:** see **[DESIGN.md](./DESIGN.md)** (Pass 2 — mVp locked in [#1](https://github.com/ahoward/mush/issues/1), [#2](https://github.com/ahoward/mush/issues/2), [#3](https://github.com/ahoward/mush/issues/3)).
+**Architecture & Roadmap:** see **[DESIGN.md](./DESIGN.md)** (Pass 3 — mVp locked in [#1](https://github.com/ahoward/mush/issues/1), [#2](https://github.com/ahoward/mush/issues/2), [#3](https://github.com/ahoward/mush/issues/3)).
 
 ## Quick Start
 

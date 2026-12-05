@@ -1,8 +1,8 @@
-# Mush — Design Doc (Pass 2)
+# Mush — Design Doc (Pass 3)
 
-> **tl;dr;** Mush is a single-operator Pi (`pi.dev`) harness distilling three years of gen-AI work (`ima`, `ro`, `me`, `brane`, `mother`, `joust`, `metaskills`, `offload`, `xenv`) into one zero-dependency, git-native machine. Zero external deps beyond `@earendil-works/pi-coding-agent` and Node stdlib. Sharp knife over nanny guardrails; agility and recoverability over ceremony; green/yellow/red limits everywhere.
+> **tl;dr;** Mush is a single-operator Pi (`pi.dev`) harness distilling three years of gen-AI work (`ima`, `ro`, `me`, `brane`, `mother`, `joust`, `metaskills`, `offload`, `xenv`) into one zero-dependency, git-native machine. Zero external deps beyond `@earendil-works/pi-coding-agent` and Node stdlib. Sharp knife over nanny guardrails; agility and recoverability over ceremony; green/yellow/red limits everywhere; dedicated git data repo (`mush-memory` / `<project>-memory`) so code repos stay spotless.
 
-**Status:** Pass 2 — mVp scope locked and tracked in GitHub Issues (#1, #2, #3).
+**Status:** Pass 3 — mVp fully locked and tracked in GitHub Issues (#1, #2, #3).
 
 ---
 
@@ -51,22 +51,40 @@ bin/mush  (pi -e extensions/mush.ts --theme themes --provider mush --model gemin
 
 ---
 
-## 3. mVp Pillar 1 — Triad Memory (`.mush/`) · [#1](https://github.com/ahoward/mush/issues/1)
+## 3. mVp Pillar 1 — Triad Memory (`mush-memory` / `<project>-memory`) · [#1](https://github.com/ahoward/mush/issues/1)
 
 ### Thesis
 Most agent memory systems build a filing cabinet (System 2 lookup). Real memory is a **compiled worldview** — experiences, scars, war stories, and counterfactuals compressed into **System 1 intuition** so the right instinct fires on token 1.
 
-### Layout (git-tracked, Vim-editable, zero DB)
+### Dedicated Git Data Repo (Zero Code-Repo Pollution)
+Memory lives in its own git repo so code repos never get dirty `git status` from auto-logged episodes and Mush can auto-commit every episode/admission for full `git log` / `git revert` / cross-machine sync:
+
 ```text
-<dir>/.mush/
-├── body.md           # admitted verified reality: commands, env quirks, endpoints, versions
-├── mind.md           # admitted invariants: locked decisions (w/ reopen_if) + dead-ends
-├── spirit.md         # compiled System 1 worldview: scars, war stories, taste, instincts
-├── episodes.jsonl    # append-only raw evidence (auto-logged; NEVER injected wholesale)
-└── rubrics/          # optional project-local rubrics
+$MUSH_MEMORY/                       # default: ~/gh/ahoward/mush-memory (dedicated git repo)
+├── global/                         # operator layer: travels across ALL repos
+│   ├── body.md                     # admitted verified reality (cmds, env quirks, versions)
+│   ├── mind.md                     # admitted invariants (locked decisions + dead-ends)
+│   ├── spirit.md                   # compiled System 1 worldview (scars, stories, instincts)
+│   ├── episodes.jsonl              # append-only raw evidence (NEVER injected wholesale)
+│   └── rubrics/                    # optional operator rubrics
+├── repos/
+│   └── <owner>/<repo>/             # per-project memory (auto-created on first write)
+│       ├── body.md
+│       ├── mind.md
+│       ├── spirit.md
+│       └── episodes.jsonl
+└── .gitignore                      # Phase 3: ignores derived SQLite + vector index (brane.db)
 ```
+
+- **Sibling `<project>-memory` support:** if `../<repo>-memory/` exists next to a project (e.g. `~/gh/deploystrata/offload-memory/`), Mush uses that dedicated sibling git repo as the project's memory store (enables per-client ACL/sharing without forcing a separate repo for every spike).
 - **Organic growth (`ima`/`ro`):** if `body/`, `mind/`, or `spirit/` subdirs exist, loader merges `<plane>.md` + sorted `<plane>/*.md` automatically.
-- **Hierarchical walk-up (`ima`):** walks ancestors from `cwd` up to `$HOME` (`outer → inner`), e.g. `~/gh/ahoward/.mush/` + `<repo>/.mush/`.
+- **Layer composition (`outer → inner`):**
+  1. `$MUSH_MEMORY/global/`
+  2. `$MUSH_MEMORY/repos/<owner>/<repo>/`
+  3. `../<repo>-memory/` *(if present — becomes write target)*
+  4. `<repo>/.mush/` *(optional repo-local shared overrides, if present)*
+- **Auto-commit:** writes via `log_episode`, `/ep`, `/body`, `/mind`, `/spirit`, `/admit` auto-commit inside the target memory git repo.
+- **Phase 3 index seam:** derived SQLite + vector index (`brane.db`) lives gitignored inside the data repo, 100% rebuildable from the committed markdown + JSONL.
 
 ### Green / Yellow / Red Limits (sized for 1M context, still catches bloat)
 | plane | green | yellow (soft warn in `/mem` + status) | red (hard gate on `/admit` until compressed) |
