@@ -19,11 +19,13 @@ npm link
 mush
 ```
 
-## What's Live
+## What's Live (mVp Complete: #1, #2, #3)
 
-- **Hardcore Vim modal editor** (`extensions/vim-editor.ts`) — motions, counts, `d`/`c`/`y` operators, yank/paste, `:ex` commands, `.vimrc` orange (INSERT) / red (NORMAL) cursor colors, `/vim` toggle.
-- **Secrets guard** (`extensions/guard-secrets.ts`) — `tool_call` hook enforcing secrets-by-reference (blocks `.env*`/keys, env dumps, inline secret var expansion).
-- **Voice modes & cockpit** (`extensions/mush.ts`) — `/mode terse|wild|robotic`, `/theme [name]`, `/diff`, `/mush`, git-aware status bar, Gemini 4 family (`neon`, `carbon`, `hydrogen`, `argon`).
+- **Triad Memory (`extensions/memory.ts`, #1)** — literally git-native `body / mind / spirit` + auto-logged `episodes.jsonl` stored in a dedicated git data repo (`$MUSH_MEMORY`, default `~/gh/ahoward/mush-memory`, or sibling `<project>-memory`), auto-committed per write, green/yellow/red thresholds, rubric-gated `admit_memory`, `/mem`, `/ep`, `/body`, `/mind`, `/spirit`, `/admit`.
+- **Non-Optional Rubrics & Decision Tables (`extensions/rubrics.ts`, #2)** — `define_rubric` (rejects RED tables), `eval_decision` (deterministic TS evaluation + `decisionId` ledger), `/decide` (`agent_before_settle` hard gate), `/rubric`, `/check`, core rubrics (`rubrics/admit-memory.md`, `finding.md`, `verify.md`).
+- **Native `xenv` Plane (`extensions/xenv.ts`, #3)** — ~50-line `node:crypto` v3/v4/v5 reader (19/19 `vectors.json` PASS), `bash` `spawnHook` env injection, green/yellow/red vault status, `/xenv [env]`.
+- **Hardcore Vim modal editor (`extensions/vim-editor.ts`)** — motions, counts, `d`/`c`/`y` operators, yank/paste, `:ex` commands, `.vimrc` orange (INSERT) / red (NORMAL) cursor colors, `/vim` toggle.
+- **Voice modes & cockpit (`extensions/mush.ts`)** — `/mode terse|wild|robotic`, `/theme [name]`, `/diff`, `/mush`, git-aware status bar, Gemini 4 family (`neon`, `carbon`, `hydrogen`, `argon`).
 - **Skills & themes** — `skills/self-modify`, `skills/drawohara-voice`, `skills/pedant-review`, `themes/mush-alaska.json`.
 
 ## Self-Modification Loop
@@ -37,6 +39,8 @@ mush
 - `DESIGN.md` — full harness architecture & iteration roadmap.
 - `AGENTS.md` — operator profile and trail rules.
 - `bin/mush` — CLI launcher (`pi -e extensions/mush.ts --theme themes`).
-- `extensions/mush.ts` — root extension composing `vim-editor.ts` and `guard-secrets.ts`.
+- `extensions/mush.ts` — root extension composing `vim-editor.ts`, `xenv.ts`, `rubrics.ts`, and `memory.ts`.
+- `rubrics/` — core Markdown rubrics & decision tables (`admit-memory.md`, `finding.md`, `verify.md`).
+- `tests/` — zero-dep Node v24 test suite (`npm test`).
 - `skills/` — on-demand Agent Skills.
 - `themes/` — Pi color themes.

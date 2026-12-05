@@ -12,6 +12,10 @@ Mush is a live, self-modifying Pi (`pi.dev`) harness in `/home/drawohara/gh/ahow
 - `extensions/mush.ts`: provider (`mush` Gemini 4 family), `/mush`, `/mode`, `/diff`, status bar, voice injection.
 - `extensions/vim-editor.ts`: hardcore Vim modal editor (`CustomEditor`), `.vimrc` orange/red cursor OSC, `/vim`.
 - `extensions/xenv.ts`: native `node:crypto` xenv v3/v4/v5 vault loader + `bash` `spawnHook` + `/xenv`.
+- `extensions/rubrics.ts`: non-optional rubrics + deterministic decision tables (`define_rubric`, `eval_decision`, `/decide`, `/rubric`, `/check`).
+- `extensions/memory.ts`: git-native triad memory (`mush-memory` / `<project>-memory`, `log_episode`, rubric-gated `admit_memory`, `/mem`, `/admit`).
+- `rubrics/*.md`: core Markdown rubrics & decision tables.
+- `tests/*.ts`: zero-dep verification suite (`npm test`).
 - `extensions/<name>.ts`: new composable extensions — import and register them inside `extensions/mush.ts` so `/reload` activates them live without restarting.
 - `skills/<name>/SKILL.md`: reusable workflows and institutional memory.
 - `themes/<name>.json`: Pi terminal color themes (validated against Pi's theme schema).
