@@ -144,5 +144,5 @@ Sharp knife, zero external binaries:
    - **#3** Drop `guard-secrets.ts` + build `extensions/xenv.ts` (unblocks agility immediately)
    - **#2** Build `extensions/rubrics.ts` + `rubrics/admit-memory.md`, `finding.md`, `verify.md`
    - **#1** Build `extensions/memory.ts` wired to `admit-memory.md` + seed `mush/.mush/`
-2. **Phase 2:** In-Pi metaskill runner (`extensions/flows.ts`) + sequential adversarial snowball (`extensions/joust.ts`).
+2. **Phase 2 (Spec in progress):** Rubric Tree + Clef System One Compiler + `rubric-author` skill + `/fly` full-auto autopilot — see **[docs/rubric-compiler-and-fly.md](./docs/rubric-compiler-and-fly.md)**; parked UI/transceiver work in [#4](https://github.com/ahoward/mush/issues/4) (Vim-folding TUI) and [#5](https://github.com/ahoward/mush/issues/5) (in-process web server).
 3. **Phase 3:** Next-gen Brane (`body.db` / `mind.db` / `spirit.db`) indexing & merging `.mush/` directories across all repos.
