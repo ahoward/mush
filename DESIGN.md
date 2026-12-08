@@ -1,20 +1,20 @@
-# Mush — Design Doc (Pass 3)
+# Mush — Design Doc (Pass 4)
 
-> **tl;dr;** Mush is a single-operator Pi (`pi.dev`) harness distilling three years of gen-AI work (`ima`, `ro`, `me`, `brane`, `mother`, `joust`, `metaskills`, `offload`, `xenv`) into one zero-dependency, git-native machine. Zero external deps beyond `@earendil-works/pi-coding-agent` and Node stdlib. Sharp knife over nanny guardrails; agility and recoverability over ceremony; green/yellow/red limits everywhere; dedicated git data repo (`mush-memory` / `<project>-memory`) so code repos stay spotless.
+> **tl;dr;** Mush is a single-operator Pi (`pi.dev`) harness distilling three years of gen-AI work (`ima`, `ro`, `me`, `brane`, `mother`, `joust`, `metaskills`, `offload`, `xenv`) into one lean, git-native, essentially zero-build machine. Sharp knife over nanny guardrails; agility and recoverability over ceremony; non-optional rubrics compiled for System One (**Clef**); dedicated git data repo (`mush-memory` / `<project>-memory`) so code repos stay spotless.
 
-**Status:** Pass 3 — mVp fully locked and tracked in GitHub Issues (#1, #2, #3).
+**Status:** Pass 4 — mVp shipped & closed (`#1`–`#3`, tagged `mvp-v1`); Phase 2/3 roadmap tracked in `#4`–`#8`.
 
 ---
 
 ## 0. Non-Negotiables
 
 1. **Built for one operator (`ahoward`).** No multi-tenant abstractions, no compat baggage, no enterprise settings panels.
-2. **Zero external dependencies.** Only `@earendil-works/pi-coding-agent` (Pi) + Node built-ins (`node:fs`, `node:path`, `node:child_process`, `node:crypto`) + `git`.
+2. **Lean core, focused deps, essentially zero build.** Core harness runs on Pi + Node stdlib + git; focused deps (`hono`, `ws`, SQLite) are welcome where warranted (never hand-roll a web framework), with **zero build step** (`jiti` runs TS directly; browser/extension UI stays plain HTML/CSS/ESM with WS live reload).
 3. **Simple beats clever.** Plain text in git, readable and editable in Vim, small enough to hold in one sitting.
-4. **Sharp knife, not neutered guardrails.** Focus on agility and recoverability (git), not regex nanny blocks or redaction ceremony. Remove `guard-secrets.ts`.
-5. **Green / Yellow / Red everywhere.** Every limit and subsystem state has three levels: **green** (nominal), **yellow** (soft limit / warning / needs operator choice), **red** (hard limit / broken / blocked until resolved).
+4. **Sharp knife, not neutered guardrails.** Focus on agility and recoverability (git), not regex nanny blocks or redaction ceremony.
+5. **Clear limits & thresholds.** Use soft/hard (yellow/red) thresholds where they clarify health or prevent runaway loops; rule-of-threes as a heuristic, not a straitjacket.
 6. **Drive all blames into git.** No hidden machine-local dotdir mystery state.
-7. **Self-modifying & self-improving.** Mush edits its own files (`/reload` activates live) and auto-logs experiences into `.mush/episodes.jsonl` so it learns across sessions.
+7. **Self-modifying & self-improving.** Mush edits its own runtime (`extensions/*.ts`, `/reload` hot-swaps via `jiti`) and auto-logs experiences into `mush-memory`.
 
 ---
 
@@ -138,11 +138,16 @@ Sharp knife, zero external binaries:
 
 ---
 
-## 6. Build Order
+## 6. Roadmap (Single Source of Truth)
 
-1. **mVp (Now):**
-   - **#3** Drop `guard-secrets.ts` + build `extensions/xenv.ts` (unblocks agility immediately)
-   - **#2** Build `extensions/rubrics.ts` + `rubrics/admit-memory.md`, `finding.md`, `verify.md`
-   - **#1** Build `extensions/memory.ts` wired to `admit-memory.md` + seed `mush/.mush/`
-2. **Phase 2 (Spec in progress):** Rubric Tree + Clef System One Compiler + `rubric-author` skill + `/fly` full-auto autopilot — see **[docs/rubric-compiler-and-fly.md](./docs/rubric-compiler-and-fly.md)**; parked UI/transceiver work in [#4](https://github.com/ahoward/mush/issues/4) (Vim-folding TUI) and [#5](https://github.com/ahoward/mush/issues/5) (in-process web server).
-3. **Phase 3:** Next-gen Brane (`body.db` / `mind.db` / `spirit.db`) indexing & merging `.mush/` directories across all repos.
+| phase | issue | scope | status |
+|---|---|---|---|
+| **Phase 0** | — | Cockpit: Vim modal editor (`.vimrc` cursor OSC), Gemini 4 family, `/mode`, `/theme`, `/diff` | **Shipped** (`mvp-v1`) |
+| **Phase 1 (mVp)** | [#3](https://github.com/ahoward/mush/issues/3) | Native `xenv` v3/v4/v5 (`node:crypto`, 19/19 `vectors.json` PASS, `bash` `spawnHook`); dropped `guard-secrets.ts` | **Closed** (`7798496`) |
+| **Phase 1 (mVp)** | [#2](https://github.com/ahoward/mush/issues/2) | Non-optional Rubrics & Decision Tables (`define_rubric`, `eval_decision`, `/decide` settle gate, `/check`) | **Closed** (`f4cb26a`) |
+| **Phase 1 (mVp)** | [#1](https://github.com/ahoward/mush/issues/1) | Git-Native Triad Memory (`mush-memory` / `<project>-memory`, auto-commit, `log_episode`, rubric-gated `admit_memory`) | **Closed** (`d4d7d61`) |
+| **Phase 2a** | [#6](https://github.com/ahoward/mush/issues/6) | **Rubric Tree + Clef System One Compiler + `rubric-author` skill** (`docs/rubric-compiler-and-fly.md`) | **Open** (spec Pass 1) |
+| **Phase 2b** | [#7](https://github.com/ahoward/mush/issues/7) | **`/fly` Full-Auto Autopilot + Cockpit HUD** (depends on #6) | **Open** (spec Pass 1) |
+| **Phase 2c** | [#8](https://github.com/ahoward/mush/issues/8) | **Storage Layer: Git + SQLite + R2** (canonical text vs derived FTS/vector `brane.db` vs binary blobs/screenshots) | **Open** (designing now) |
+| **Phase 3a** | [#4](https://github.com/ahoward/mush/issues/4) | **Vim-Style Folding TUI** (last 10 turns color-blocked with stats, `zj`/`zk`/`za`/`zM`/`zR`) | **Open** (parked) |
+| **Phase 3b** | [#5](https://github.com/ahoward/mush/issues/5) | **In-Process Web Transceiver + Multitasking + ChromeOS MV3 Driving Bridge** (`hono`/`ws`, zero build, WS reload, ChromeOS Chrome + Android Chrome PWA) | **Open** (parked) |
