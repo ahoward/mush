@@ -2,7 +2,7 @@
 
 Personal, self-modifying **[Pi (`pi.dev`)](https://pi.dev)** coding harness for **Ara T. Howard** (`ahoward`), powered by the **Gemini 4** family (`mush/gemini-4-neon` default).
 
-**Architecture & Roadmap:** see **[DESIGN.md](./DESIGN.md)** (Pass 4 — full roadmap `#1`–`#8`) and **[docs/rubric-compiler-and-fly.md](./docs/rubric-compiler-and-fly.md)** (Phase 2 spec).
+**Architecture & Board:** **[DESIGN.md](./DESIGN.md)** · **[Kanban Board](https://github.com/users/ahoward/projects/6)** · **[Phase 2 Spec](./docs/rubric-compiler-and-fly.md)**
 
 ## Quick Start
 
