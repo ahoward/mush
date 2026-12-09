@@ -328,14 +328,14 @@ export default function flyExtension(pi: ExtensionAPI) {
 				return;
 			}
 
-			// /fly <rubric> <goal>
-			const m = raw.match(/^(\S+)\s+(.+)$/s);
+			// /fly <rubric> [goal] — goal optional (defaults to rubric's own description line)
+			const m = raw.match(/^(\S+)(?:\s+([\s\S]+))?$/);
 			if (!m) {
-				ctx.ui.notify("usage: /fly <rubric> <goal> | /fly new <name> <goal> | /fly stop", "warning");
+				ctx.ui.notify("usage: /fly <rubric> [goal] | /fly new <name> <goal> | /fly stop", "warning");
 				return;
 			}
-			const [, rubricName, goal] = m;
-			const rubric = discoverRubrics(ctx.cwd).get(rubricName!);
+			const rubricName = m[1]!;
+			const rubric = discoverRubrics(ctx.cwd).get(rubricName);
 			if (!rubric) {
 				const avail = [...discoverRubrics(ctx.cwd).keys()].join(", ");
 				ctx.ui.notify(
@@ -354,10 +354,18 @@ export default function flyExtension(pi: ExtensionAPI) {
 				return;
 			}
 
+			const inferredGoal =
+				rubric.raw
+					.split(/\r?\n/)
+					.map((l) => l.trim())
+					.find((l) => l && !l.startsWith("#") && !l.startsWith("|") && !l.startsWith("-")) ||
+				`Complete ${rubric.name}`;
+			const goal = (m[2] ?? inferredGoal).trim();
+
 			const checkpoint = currentGitShortHead(ctx.cwd);
 			mission = {
 				rubric: rubric.name,
-				goal: goal!.trim(),
+				goal,
 				checkpoint,
 				step: 1,
 				softSteps: 6,

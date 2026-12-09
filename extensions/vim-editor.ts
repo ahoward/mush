@@ -783,7 +783,7 @@ export default function vimEditorExtension(pi: ExtensionAPI) {
 						"fly",
 					].includes(verb ?? "")
 				) {
-					pi.sendUserMessage(`/${exCmd}`);
+					pi.sendUserMessage(`/${exCmd}`, { expandPromptTemplates: true });
 				} else {
 					ctx.ui.notify(
 						`vim: unknown ex command :${verb} (try :w :reload :fly :mem :admit :decide :rubric :check :xenv :mode :theme :diff :vim)`,
