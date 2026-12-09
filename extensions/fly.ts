@@ -17,6 +17,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { getShortHead } from "../lib/checkpoint.ts";
 import {
 	createFlightRecorder,
 	type FlightRecorder,
@@ -155,16 +156,6 @@ export function transitionFly(mission: FlyMission, decision: EvalResult | undefi
 	};
 }
 
-function currentGitShortHead(cwd: string): string {
-	try {
-		return execSync("git rev-parse --short HEAD", { cwd, stdio: ["ignore", "pipe", "ignore"] })
-			.toString("utf8")
-			.trim();
-	} catch {
-		return "no-git";
-	}
-}
-
 function currentGitDiffStat(cwd: string, baseRef?: string): string {
 	try {
 		const cmd = baseRef && baseRef !== "no-git" ? `git diff --stat ${baseRef}` : "git diff --stat";
@@ -185,7 +176,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 
 	const resetStepTelemetry = (cwd: string) => {
 		stepStartedAt = Date.now();
-		stepHeadBefore = currentGitShortHead(cwd);
+		stepHeadBefore = getShortHead(cwd);
 		stepTools = [];
 		toolStartTimes.clear();
 		lastAssistantSummary = "";
@@ -349,7 +340,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 					ts: new Date().toISOString(),
 					wallMs: stepStartedAt ? Date.now() - stepStartedAt : 0,
 					gitHeadBefore: stepHeadBefore || mission.checkpoint,
-					gitHeadAfter: currentGitShortHead(ctx.cwd),
+					gitHeadAfter: getShortHead(ctx.cwd),
 					diffStat: currentGitDiffStat(ctx.cwd),
 					tools: [...stepTools],
 					decision,
@@ -539,7 +530,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 				`Complete ${rubric.name}`;
 			const goal = (m[2] ?? inferredGoal).trim();
 
-			const checkpoint = currentGitShortHead(ctx.cwd);
+			const checkpoint = getShortHead(ctx.cwd);
 			mission = {
 				rubric: rubric.name,
 				goal,

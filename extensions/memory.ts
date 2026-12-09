@@ -101,22 +101,6 @@ export function readPlaneFromLayer(layerDir: string, plane: Plane): string {
 	return chunks.join("\n\n");
 }
 
-export function readEpisodesFile(layerDir: string): Episode[] {
-	const p = path.join(layerDir, "episodes.jsonl");
-	if (!fs.existsSync(p)) return [];
-	const out: Episode[] = [];
-	for (const line of fs.readFileSync(p, "utf8").split(/\r?\n/)) {
-		const trimmed = line.trim();
-		if (!trimmed) continue;
-		try {
-			out.push(JSON.parse(trimmed) as Episode);
-		} catch {
-			// Skip malformed lines
-		}
-	}
-	return out;
-}
-
 export function composeMemory(cwd: string, memRoot?: string): ComposedMemory {
 	const resolved = resolveMemoryLayers(cwd, memRoot);
 	const planes = {} as Record<Plane, { text: string; bytes: number; health: Health }>;

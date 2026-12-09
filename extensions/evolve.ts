@@ -75,6 +75,7 @@ export function runMechanicalVitals(
 		highDefectsClear: "yes" | "no";
 		highDefectsEvidence: string;
 		runTests?: boolean;
+		memRoot?: string;
 	},
 ): VitalsReport {
 	const { checkpoint } = params;
@@ -112,7 +113,7 @@ export function runMechanicalVitals(
 	const frozenJudgeUsed = Boolean(frozenRaw);
 	const evolveRubric = frozenRaw
 		? parseRubric(frozenRaw, `${checkpoint.tag}:rubrics/evolve.md`)
-		: discoverRubrics(cwd).get("evolve");
+		: discoverRubrics(cwd, undefined, params.memRoot).get("evolve");
 
 	if (!evolveRubric) {
 		throw new Error("rubrics/evolve.md not found (neither at pre-evolve tag nor in live rubrics/)");
@@ -139,7 +140,7 @@ export function runMechanicalVitals(
 	};
 
 	const decision = evaluateDecision(evolveRubric, "ship", facts, evidence);
-	persistDecision(decision, { cwd, scope: "global", commit: true });
+	persistDecision(decision, { cwd, memRoot: params.memRoot, scope: "global", commit: true });
 
 	return {
 		dualTagged,
@@ -198,13 +199,41 @@ export default function evolveExtension(pi: ExtensionAPI) {
 				sections.push("## git status -s", "```text", status || "(clean)", "```", "");
 				sections.push(`## git diff ${ref}`, "```diff", diff || "(no diff)", "```", "");
 			} else {
-				const readme = fs.existsSync(path.join(codeRepo, "README.md"))
-					? fs.readFileSync(path.join(codeRepo, "README.md"), "utf8")
-					: "";
 				const files = execFileSync("git", ["ls-files"], { cwd: codeRepo, stdio: ["ignore", "pipe", "ignore"] })
 					.toString("utf8")
 					.trim();
-				sections.push("## Tracked Files", "```text", files, "```", "", "## README.md", readme);
+				sections.push("## Tracked Files", "```text", files, "```", "");
+
+				// Include docs, rubrics, and source code (budgeted) so critics can perform real file:line audits
+				const includePaths = [
+					"README.md",
+					"DESIGN.md",
+					...files
+						.split(/\r?\n/)
+						.filter((f) => /^(lib|extensions)\/[^/]+\.ts$|^rubrics\/[^/]+\.md$/.test(f))
+						.sort(),
+				];
+				let budget = 140_000;
+				const omitted: string[] = [];
+				for (const rel of includePaths) {
+					const full = path.join(codeRepo, rel);
+					if (!fs.existsSync(full)) continue;
+					const content = fs.readFileSync(full, "utf8");
+					if (budget <= 0) {
+						omitted.push(rel);
+						continue;
+					}
+					if (content.length > budget) {
+						sections.push(`## ${rel} (truncated to fit packet budget)`, "~~~~", content.slice(0, budget), "~~~~", "");
+						budget = 0;
+						continue;
+					}
+					budget -= content.length;
+					sections.push(`## ${rel}`, "~~~~", content, "~~~~", "");
+				}
+				if (omitted.length > 0) {
+					sections.push(`## Omitted Due To Budget`, omitted.map((p) => `- ${p}`).join("\n"), "");
+				}
 			}
 
 			sections.push(

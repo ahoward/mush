@@ -12,6 +12,15 @@ const evolveRaw = fs.readFileSync(path.resolve("rubrics/evolve.md"), "utf8");
 assert.equal(checkRubric(parseRubric(evolveRaw, "rubrics/evolve.md")).level, "green");
 
 // 2. Dual-repo clean-tree checkpoint + frozen-judge test in isolated temp repos
+const realMemDir = path.join(os.homedir(), "gh/ahoward/mush-memory");
+const hasRealMemGit = fs.existsSync(path.join(realMemDir, ".git"));
+const realMemHeadBefore = hasRealMemGit
+	? execFileSync("git", ["rev-parse", "HEAD"], { cwd: realMemDir }).toString("utf8").trim()
+	: null;
+const realMemStatusBefore = hasRealMemGit
+	? execFileSync("git", ["status", "--porcelain"], { cwd: realMemDir }).toString("utf8")
+	: null;
+
 const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), "mush-evolve-test-"));
 try {
 	const memRoot = path.join(tmpBase, "mush-memory");
@@ -42,6 +51,7 @@ try {
 		highDefectsClear: "yes",
 		highDefectsEvidence: "none",
 		runTests: false,
+		memRoot,
 	});
 	assert.equal(rBlock.frozenJudgeUsed, true);
 	assert.equal(rBlock.decision.result, "block");
@@ -61,6 +71,7 @@ try {
 		highDefectsClear: "yes",
 		highDefectsEvidence: "0 high defects from grok+claude",
 		runTests: false,
+		memRoot,
 	});
 	assert.equal(rShip.netSimpler, true);
 	assert.equal(rShip.decision.result, "ship");
@@ -77,11 +88,20 @@ try {
 		highDefectsClear: "yes",
 		highDefectsEvidence: "clean",
 		runTests: false,
+		memRoot,
 	});
 	assert.equal(rFrozen.frozenJudgeUsed, true, "must evaluate frozen pre-evolve rubric, not weakened live file");
 	assert.equal(rFrozen.decision.result, "operator_approval", "touching gate files must route to operator_approval");
 
-	console.log("evolve tests: PASS (dual-repo checkpoint, dirty refuse, frozen judge, gate-touch approval, ship)");
+	// Verify real ~/gh/ahoward/mush-memory was NEVER mutated (neither HEAD nor working tree)!
+	if (realMemHeadBefore) {
+		const realMemHeadAfter = execFileSync("git", ["rev-parse", "HEAD"], { cwd: realMemDir }).toString("utf8").trim();
+		const realMemStatusAfter = execFileSync("git", ["status", "--porcelain"], { cwd: realMemDir }).toString("utf8");
+		assert.equal(realMemHeadAfter, realMemHeadBefore, "test-evolve must never commit to real ~/gh/ahoward/mush-memory");
+		assert.equal(realMemStatusAfter, realMemStatusBefore, "test-evolve must never dirty real ~/gh/ahoward/mush-memory");
+	}
+
+	console.log("evolve tests: PASS (dual-repo checkpoint, dirty refuse, frozen judge, gate-touch approval, ship, real-mem untouched)");
 } finally {
 	fs.rmSync(tmpBase, { recursive: true, force: true });
 }

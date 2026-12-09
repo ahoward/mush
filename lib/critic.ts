@@ -53,6 +53,7 @@ function runSubprocess(
 		const child = spawn(cmd, args, {
 			env: sanitizedCriticEnv(),
 			stdio: ["pipe", "pipe", "pipe"],
+			detached: true,
 		});
 
 		let stdout = "";
@@ -62,7 +63,12 @@ function runSubprocess(
 		const timer = setTimeout(() => {
 			if (!settled) {
 				settled = true;
-				child.kill("SIGTERM");
+				try {
+					if (child.pid) process.kill(-child.pid, "SIGTERM");
+					else child.kill("SIGTERM");
+				} catch {
+					child.kill("SIGTERM");
+				}
 				resolve({
 					exitCode: 124,
 					stdout,
@@ -107,7 +113,7 @@ export async function runFreshCritics(
 	outDir: string,
 	opts: { label?: string; timeoutMs?: number; grokModel?: string } = {},
 ): Promise<CriticRunResult> {
-	const timeoutMs = opts.timeoutMs ?? 120_000;
+	const timeoutMs = opts.timeoutMs ?? 180_000;
 	const grokModel = opts.grokModel ?? "grok-4.6";
 	const label = opts.label ?? "critic";
 

@@ -13,7 +13,7 @@ Most AI coding tools are sealed binaries with flat `MEMORY.md` files, ad-hoc pro
 | primitive | what it actually is | why it matters |
 |---|---|---|
 | **Live-mutable runtime** | Plain TypeScript files in `extensions/*.ts`, hot-reloaded in-process by Pi's `jiti` (`/reload`) | Edit tools, hooks, UI, or commands in place — zero compile step, zero restart, `git checkout` rollback in 2s |
-| **Git-backed memory** | Dedicated git data repo (`~/gh/ahoward/mush-memory` or sibling `<project>-memory`) with `spirit.md` (worldview/scars), `mind.md` (locked decisions/dead-ends), `body.md` (verified receipts), and append-only `episodes.jsonl` | Code repos stay spotless; every memory write auto-commits (`git log` / `revert` / `push`); episodes are raw evidence, never durable memory until admitted |
+| **Git-backed memory** | Dedicated git data repo (`~/gh/ahoward/mush-memory` or sibling `<project>-memory`) with `spirit.md` (worldview/scars), `mind.md` (locked decisions/dead-ends), `body.md` (verified receipts), and unified append-only `log.jsonl` | Code repos stay spotless; every memory write auto-commits (`git log` / `revert` / `push`); episodes are raw evidence, never durable memory until admitted |
 | **Deterministic rubrics** | Plain Markdown files (`rubrics/*.md`) with `## Facts` + `## Decision:` tables, checked statically with zero LLM calls | Models collect cited facts; TypeScript evaluates the table and records an immutable `decisionId`. No vibe-based judgment calls |
 | **Native `xenv` + Vim cockpit** | ~50-line `node:crypto` `xenv` v3/v4/v5 reader injecting decrypted env via Pi's `bash` `spawnHook`, plus a modal Vim prompt editor (`.vimrc` orange/red cursor) | Secrets work by reference with zero external binaries and zero regex nanny blocks; Vim muscle memory everywhere |
 
@@ -49,7 +49,7 @@ npm test && ./bin/mush --list-models
 |---|---|---|---|
 | **Memory** | `/mem` (`ls` · `add <ep\|body\|mind\|spirit> [@global] <note>` · `admit`) | `mem_ep`, `mem_admit` | Live (`~/gh/ahoward/mush-memory`, `log.jsonl`) |
 | **Rubrics** | `/rub` (`ls` · `<name>` · `ck [path]` · `decide <q>`) | `rub_put`, `rub_eval` | Live (5 shipped rubrics GREEN) |
-| **Autopilot** | `/fly` (`<rubric> [goal]` · `new <name> <goal>` · `log [step]` · `status` · `stop`) | *(uses `rub_eval`)* | Live + `./tmp/mush/fly/latest` flight recorder |
+| **Autopilot** | `/fly` (`<rubric> [goal]` · `new <name> <goal>` · `log [step]` · `status` · `stop`) | *(uses `rub_eval`)* | Spike live + `./tmp/mush/fly/latest` flight recorder (`#7`) |
 | **Evolution** | `/evolve` (`status` · `cancel`) | `evo_critics`, `evo_vitals` | Live (dual-repo checkpoint, frozen judge, parallel Grok+Claude) |
 | **Secrets** | `/env [name]` · automatic `bash` `spawnHook` injection | — | Live (19/19 `xenv` `vectors.json` PASS) |
 | **Settings** | `/set` (`mode terse\|wild\|robotic` · `theme [name]` · `vim`) | — | Live |
@@ -58,12 +58,11 @@ npm test && ./bin/mush --list-models
 
 ## Vision & Roadmap (Tracked on [Kanban](https://github.com/users/ahoward/projects/6))
 
-### Short Term — Consolidate & Compile System One
-- **[#10 Consolidation](https://github.com/ahoward/mush/issues/10):** Unify path resolution (`lib/roots.ts`), unify logs into one append-only `log.jsonl` (fixes `/reload` decision ledger lookup), fix prompt-cache stability in `<mush-memory>`, unify `lib/status.ts`, tighten to short symmetric `/noun [verb]` commands.
+### Short Term — Compile System One & Harden Autopilot
 - **[#6 Rubric Tree + Clef Compiler + `rubric-author`](https://github.com/ahoward/mush/issues/6):** Hierarchical `ima`-style rubric tree (`root → category → leaf`, explicit `WAIVE [id]`) compiled 1-to-1 into Pi's native System One `ctx.modelRegistry.classify()` (Cloudflare **Clef** primary) + research-first interview skill to author/evolve rubrics.
+- **[#7 `/fly` Full Autopilot + Cockpit HUD](https://github.com/ahoward/mush/issues/7):** Promote the live `/fly` spike to full Clef-gated autopilot with persistent Cockpit HUD and one-handed `1/2/3` fork controls.
 
-### Medium Term — Autopilot, Harness Composition & Storage
-- **[#7 `/fly` Autopilot + Cockpit HUD](https://github.com/ahoward/mush/issues/7):** True full-auto loop driven deterministically by a compiled rubric + Clef until `complete`, `bail`, exhaustion, or a genuine `1/2/3` strategic fork; git rollback checkpoint + instant oh-shit bail.
+### Medium Term — Harness Composition & Storage
 - **[#9 Harness Composition (`3way` / Multi-Harness)](https://github.com/ahoward/mush/issues/9):** Deterministic TypeScript composing *full Pi harnesses* (not raw LLM calls) using `3way`'s core rule — persistent `coder` vs fresh `--no-session` `critic` — via Pi SDK (`createAgentSession`), RPC, or live `tmux` bundles you can attach to mid-flight.
 - **[#8 Storage (`git` + SQLite + R2)](https://github.com/ahoward/mush/issues/8):** Keep git + `log.jsonl` canonical; add derived `node:sqlite` FTS/vector index (`brane.db`) and Cloudflare R2 blob sync (`blobs/<sha256>`) only when real queries or visual/audio artifacts warrant it.
 
