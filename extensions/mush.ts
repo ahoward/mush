@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { execSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import evolveExtension from "./evolve.ts";
 import flyExtension from "./fly.ts";
 import memoryExtension from "./memory.ts";
 import rubricsExtension from "./rubrics.ts";
@@ -65,6 +66,7 @@ export default function mushExtension(pi: ExtensionAPI) {
 	rubricsExtension(pi);
 	memoryExtension(pi);
 	flyExtension(pi);
+	evolveExtension(pi);
 
 	let voiceMode: VoiceMode = "terse";
 
@@ -159,8 +161,8 @@ export default function mushExtension(pi: ExtensionAPI) {
 					[
 						"MUSH — self-evolving Pi harness",
 						`  home:       ${MUSH_ROOT}`,
-						`  commands:   /mem · /rub · /fly · /env · /set`,
-						`  tools:      mem_ep · mem_admit · rub_put · rub_eval`,
+						`  commands:   /mem · /rub · /fly · /env · /set · /evolve`,
+						`  tools:      mem_ep · mem_admit · rub_put · rub_eval · evo_critics · evo_vitals`,
 						`  mode:       ${voiceMode} (/set mode terse|wild|robotic)`,
 						`  model:      ${ctx.model?.provider ?? "mush"}/${ctx.model?.id ?? "gemini-4-neon"}`,
 						`  key:        ${keySet ? "GEMINI_API_KEY set" : "GEMINI_API_KEY missing"}`,

@@ -9,13 +9,14 @@ Mush is a live, self-modifying Pi (`pi.dev`) harness in `/home/drawohara/gh/ahow
 
 ## Layout
 
-- `lib/{roots,log,status}.ts`: shared layer resolver, unified append-only `log.jsonl`, and green/yellow/red health primitives.
+- `lib/{roots,log,flight-log,checkpoint,critic,status}.ts`: shared layer resolver, unified `log.jsonl`, `./tmp/mush/fly/` recorder, dual-repo checkpoints, fresh parallel Grok+Claude critics, and G/Y/R status helpers.
 - `extensions/mush.ts`: provider (`mush` Gemini 4 family), `/set`, status bar, voice injection, sub-extension composer.
 - `extensions/vim-editor.ts`: hardcore Vim modal editor (`CustomEditor`), persistent shell-style Up/Down history, `.vimrc` orange/red cursor OSC.
 - `extensions/xenv.ts`: native `node:crypto` xenv v3/v4/v5 vault loader + `bash` `spawnHook` + `/env`.
 - `extensions/rubrics.ts`: non-optional rubrics + deterministic decision tables (`rub_put`, `rub_eval`, `/rub`).
 - `extensions/memory.ts`: git-native triad memory (`mush-memory` / `<project>-memory`, `mem_ep`, rubric-gated `mem_admit`, `/mem`).
-- `extensions/fly.ts`: rubric-driven full-auto autopilot + Mission HUD (`/fly`).
+- `extensions/fly.ts`: rubric-driven full-auto autopilot + Mission HUD + `./tmp/mush/fly/` flight recorder (`/fly`).
+- `extensions/evolve.ts`: first-class harness evolution & compaction (`/evolve`, `evo_critics`, `evo_vitals`).
 - `rubrics/*.md`: core Markdown rubrics & decision tables.
 - `tests/*.ts`: zero-dep verification suite (`npm test`).
 - `extensions/<name>.ts`: new composable extensions — import and register them inside `extensions/mush.ts` so `/reload` activates them live without restarting.

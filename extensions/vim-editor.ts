@@ -827,10 +827,10 @@ export default function vimEditorExtension(pi: ExtensionAPI) {
 					ctx.ui.setEditorComponent(undefined);
 					setTerminalCursorColor("reset");
 					ctx.ui.notify("vim: disabled (run /vim to re-enable)", "info");
-				} else if (["reload", "mem", "rub", "fly", "env", "set"].includes(verb ?? "")) {
+				} else if (["reload", "mem", "rub", "fly", "env", "set", "evolve"].includes(verb ?? "")) {
 					pi.sendUserMessage(`/${exCmd}`, { expandPromptTemplates: true });
 				} else {
-					ctx.ui.notify(`vim: unknown ex command :${verb} (try :w :reload :mem :rub :fly :env :set :vim)`, "warning");
+					ctx.ui.notify(`vim: unknown ex command :${verb} (try :w :reload :mem :rub :fly :env :set :evolve :vim)`, "warning");
 				}
 			});
 

@@ -99,9 +99,10 @@ Before adding Phase 2 modules, extract three shared primitives so every future s
 | horizon | issue | scope | status |
 |---|---|---|---|
 | **Done (mVp)** | [#1](https://github.com/ahoward/mush/issues/1) [#2](https://github.com/ahoward/mush/issues/2) [#3](https://github.com/ahoward/mush/issues/3) | Triad Memory, Non-optional Rubrics, Native `xenv` | **Closed** (`mvp-v1`) |
-| **Short term** | [#10](https://github.com/ahoward/mush/issues/10) | Consolidation (`lib/roots.ts`, unified `log.jsonl`, `lib/status.ts`, cache fix, short commands) | **Todo** (next) |
+| **Done** | [#10](https://github.com/ahoward/mush/issues/10) | Consolidation (`lib/roots.ts`, unified `log.jsonl`, `lib/status.ts`, cache fix, short commands) | **Closed** (`consolidate-v1`) |
+| **Done** | [#11](https://github.com/ahoward/mush/issues/11) | `/evolve` First-Class Harness Evolution & Compaction (`lib/checkpoint.ts`, `lib/critic.ts`, frozen judge, `test-consistency.ts`) | **Closed** (`evolve-v1`) |
+| **In Progress** | [#7](https://github.com/ahoward/mush/issues/7) | `/fly` Full-Auto Autopilot + `./tmp/mush/fly/latest` Flight Recorder + Cockpit HUD (spike live) | **In Progress** |
 | **Short term** | [#6](https://github.com/ahoward/mush/issues/6) | Rubric Tree + Clef System One Compiler + `rubric-author` skill | **Todo** |
-| **Medium term** | [#7](https://github.com/ahoward/mush/issues/7) | `/fly` Full-Auto Autopilot + Cockpit HUD | **Todo** |
 | **Medium term** | [#9](https://github.com/ahoward/mush/issues/9) | Harness Composition (`3way` continue-coder vs fresh-critic via Pi SDK / RPC / `tmux`) | **Todo** |
 | **Medium term** | [#8](https://github.com/ahoward/mush/issues/8) | Storage (`git` + `log.jsonl` → `node:sqlite` derived index + R2 blobs when needed) | **Todo** |
 | **Long term** | [#4](https://github.com/ahoward/mush/issues/4) | Vim-Style Folding TUI (`zj`/`zk`/`za`/`zM`/`zR`) | **Todo** |
