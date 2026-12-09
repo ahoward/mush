@@ -73,7 +73,7 @@ export function transitionFly(mission: FlyMission, decision: EvalResult | undefi
 		return {
 			mission: next,
 			shouldContinue: true,
-			prompt: `FLY GATE (fail ${next.fails}/${next.hardFails}): You must call \`eval_decision\` with rubric="${next.rubric}", decision="next", and cited facts before this step can settle.`,
+			prompt: `FLY GATE (fail ${next.fails}/${next.hardFails}): You must call \`rub_eval\` with rubric="${next.rubric}", decision="next", and cited facts before this step can settle.`,
 		};
 	}
 
@@ -143,7 +143,7 @@ export function transitionFly(mission: FlyMission, decision: EvalResult | undefi
 	return {
 		mission: next,
 		shouldContinue: true,
-		prompt: `FLY AUTOPILOT — step ${next.step}/${next.hardSteps}${yellowNote} (prev: ${decision.decisionId} -> ${action}). Execute the next concrete slice toward "${next.goal}", verify it, then call eval_decision(rubric="${next.rubric}", decision="next", ...). Start your summary with "tl;dr;".`,
+		prompt: `FLY AUTOPILOT — step ${next.step}/${next.hardSteps}${yellowNote} (prev: ${decision.decisionId} -> ${action}). Execute the next concrete slice toward "${next.goal}", verify it, then call rub_eval(rubric="${next.rubric}", decision="next", ...). Start your summary with "tl;dr;".`,
 	};
 }
 
@@ -207,7 +207,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 			`- Step: ${mission.step}/${mission.hardSteps} (soft warn at ${mission.softSteps}) · Rollback anchor: ${mission.checkpoint}`,
 			`- Loop rules:`,
 			`  1. Execute ONE concrete, verifiable slice of work per step.`,
-			`  2. Before finishing the step, call \`eval_decision\` with rubric="${mission.rubric}", decision="next", and cited facts.`,
+			`  2. Before finishing the step, call \`rub_eval\` with rubric="${mission.rubric}", decision="next", and cited facts.`,
 			`  3. Start your reply with a 1-line \`tl;dr;\`.`,
 			`  4. If the table returns \`ask_human\`, present exactly 3 numbered choices (1, 2, 3) with 1-line rationale each and mark the recommended default with \`*\`.`,
 			rubric ? `\n## Active Rubric (${rubric.sourcePath})\n${rubric.raw}` : "",
@@ -361,7 +361,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 						`[FLY RUBRIC BOOTSTRAP] Research the repo and create a \`tmp\` rubric named "${name}" for the goal: ${goal}`,
 						"",
 						"1. Inspect the relevant repo files / tests / git history first (do not guess).",
-						"2. Call `define_rubric` with scope='tmp', name='" + name + "', containing `## Facts` and `## Decision: next` (`hit: first`, outputting `bail | ask_human | complete | continue`). Must verify GREEN.",
+						"2. Call `rub_put` with scope='tmp', name='" + name + "', containing `## Facts` and `## Decision: next` (`hit: first`, outputting `bail | ask_human | complete | continue`). Must verify GREEN.",
 						"3. Show the rubric + any 1–2 real fork questions so the operator can tweak it or run `/fly " + name + " " + goal + "`.",
 					].join("\n"),
 				);
@@ -419,7 +419,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 			ctx.ui.notify(`FLY ENGAGED: ${mission.rubric} (checkpoint ${checkpoint}, cap ${mission.hardSteps} steps)`, "info");
 
 			pi.sendUserMessage(
-				`[FLY START: ${mission.rubric} · step 1/${mission.hardSteps}] Goal: ${mission.goal}\n\nExecute step 1, verify it, then call eval_decision(rubric="${mission.rubric}", decision="next", ...). Start your summary with "tl;dr;".`,
+				`[FLY START: ${mission.rubric} · step 1/${mission.hardSteps}] Goal: ${mission.goal}\n\nExecute step 1, verify it, then call rub_eval(rubric="${mission.rubric}", decision="next", ...). Start your summary with "tl;dr;".`,
 			);
 		},
 	});

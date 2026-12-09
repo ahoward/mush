@@ -345,8 +345,8 @@ export default function xenvExtension(pi: ExtensionAPI) {
 		event.systemPromptOptions.sections["mush-xenv"] = lines.join("\n");
 	});
 
-	pi.registerCommand("xenv", {
-		description: "Inspect xenv vault status/keys or select env (/xenv <env>)",
+	pi.registerCommand("env", {
+		description: "Secrets (xenv): /env [name] to inspect vault status/keys or select env",
 		handler: async (args, ctx) => {
 			const arg = args.trim().replace(/^@/, "");
 			if (arg) {

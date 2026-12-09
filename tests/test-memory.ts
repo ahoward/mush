@@ -7,6 +7,7 @@ import {
 	admitEpisodeWithDecision,
 	appendEpisode,
 	appendPlaneDirect,
+	buildMemoryPromptSection,
 	composeMemory,
 	LIMITS,
 	resolveMemoryLayers,
@@ -49,12 +50,23 @@ try {
 	assert.ok(m1.planes.mind.text.includes("SQLite for Phase 3"));
 	assert.equal(m1.planes.spirit.health, "green");
 
-	// 3. Auto-logged episode + non-optional rubric gate
+	// 3. Cache-stability & raw byte measurement (logging episodes MUST NOT mutate prompt section!)
+	const promptBeforeEp = buildMemoryPromptSection(m1);
+	const rawMindFile = fs.readFileSync(path.join(memRoot, "repos", "local", "demo-app", "mind.md"), "utf8").trim();
+	assert.equal(
+		m1.planes.mind.bytes,
+		Buffer.byteLength(rawMindFile, "utf8"),
+		"plane bytes must measure raw content only, excluding <!-- layer: --> wrappers",
+	);
+
+	// Auto-logged episode + non-optional rubric gate
 	const { episode } = appendEpisode(
 		projDir,
 		{ kind: "receipt", summary: "node runs .ts natively on v24", evidence: "node tests/test-xenv.ts -> 0" },
 		memRoot,
 	);
+	const promptAfterEp = buildMemoryPromptSection(composeMemory(projDir, memRoot));
+	assert.equal(promptAfterEp, promptBeforeEp, "<mush-memory> prompt section must stay byte-identical after log_episode");
 
 	// Spoofed decisionId must be rejected
 	assert.throws(() =>

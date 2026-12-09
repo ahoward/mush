@@ -43,16 +43,15 @@ npm test && ./bin/mush --list-models
 
 ---
 
-## Live Surface (What Works Today — Tagged `mvp-v1`)
+## Live Surface (5 Commands · 4 Tools)
 
-| area | commands / tools | status |
-|---|---|---|
-| **Cockpit** | `/mode terse\|wild\|robotic`, `/theme [name]`, `/vim`, `/diff`, `/mush` | Live |
-| **Memory** | `/mem`, `/ep`, `/body`, `/mind`, `/spirit`, `/admit` · tools: `log_episode`, `admit_memory` | Live (writes to `~/gh/ahoward/mush-memory`) |
-| **Rubrics** | `/rubric [name]`, `/check [path]`, `/decide <question>` · tools: `define_rubric`, `eval_decision` | Live (3 core rubrics GREEN) |
-| **Secrets** | `/xenv [env]` · automatic `bash` `spawnHook` injection (green/yellow/red) | Live (19/19 `xenv` `vectors.json` PASS) |
-
-*(Note: Consolidation ticket [#10](https://github.com/ahoward/mush/issues/10) will tighten this command surface to short, uniform `/mem`, `/rub`, `/fly`, `/env`, `/set` verbs before Phase 2.)*
+| noun | commands | tools | status |
+|---|---|---|---|
+| **Memory** | `/mem` (`ls` · `add <ep\|body\|mind\|spirit> [@global] <note>` · `admit`) | `mem_ep`, `mem_admit` | Live (`~/gh/ahoward/mush-memory`, `log.jsonl`) |
+| **Rubrics** | `/rub` (`ls` · `<name>` · `ck [path]` · `decide <q>`) | `rub_put`, `rub_eval` | Live (4 shipped rubrics GREEN) |
+| **Autopilot** | `/fly` (`<rubric> [goal]` · `new <name> <goal>` · `status` · `stop`) | *(uses `rub_eval`)* | Live spike (dogfooded on `#10`) |
+| **Secrets** | `/env [name]` · automatic `bash` `spawnHook` injection | — | Live (19/19 `xenv` `vectors.json` PASS) |
+| **Settings** | `/set` (`mode terse\|wild\|robotic` · `theme [name]` · `vim`) | — | Live |
 
 ---
 
@@ -77,13 +76,18 @@ npm test && ./bin/mush --list-models
 
 ```text
 bin/mush                         # CLI launcher (pi -e extensions/mush.ts --theme themes)
+lib/
+├── roots.ts                     # single outer->inner resolver + dedicated git repo helpers
+├── log.ts                       # unified append-only log.jsonl (ep, ep_status, dec, fly, turn)
+└── status.ts                    # shared green/yellow/red health & threshold helpers
 extensions/
-├── mush.ts                      # root composer: Gemini 4 family, voice modes, theme/diff, status
-├── vim-editor.ts                # modal Vim CustomEditor + .vimrc orange/red cursor OSC
-├── xenv.ts                      # read-only node:crypto xenv v3/v4/v5 + bash spawnHook
-├── rubrics.ts                   # Markdown rubric parser, zero-LLM checker, eval_decision, /decide
-└── memory.ts                    # git-native triad memory (mush-memory / <project>-memory)
-rubrics/                         # shipped core rubrics (admit-memory, finding, verify)
+├── mush.ts                      # root composer: Gemini 4 family, voice modes, /set, status
+├── vim-editor.ts                # modal Vim CustomEditor + persistent history + .vimrc cursor OSC
+├── xenv.ts                      # read-only node:crypto xenv v3/v4/v5 + bash spawnHook (/env)
+├── rubrics.ts                   # Markdown rubric parser, zero-LLM checker, rub_put/rub_eval (/rub)
+├── memory.ts                    # git-native triad memory, mem_ep/mem_admit (/mem)
+└── fly.ts                       # rubric-driven full-auto autopilot + Mission HUD (/fly)
+rubrics/                         # shipped core rubrics (admit-memory, finding, verify, fly-default)
 skills/                          # on-demand Agent Skills (self-modify, drawohara-voice, pedant-review)
 themes/                          # Pi color themes (mush-alaska.json)
 tests/                           # zero-dep Node v24 verification suite (npm test)

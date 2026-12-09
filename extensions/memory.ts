@@ -123,15 +123,16 @@ export function composeMemory(cwd: string, memRoot?: string): ComposedMemory {
 
 	for (const plane of ["spirit", "mind", "body"] as const) {
 		const parts: string[] = [];
+		let rawBytes = 0;
 		for (const layer of resolved.layers) {
 			const content = readPlaneFromLayer(layer.dir, plane);
 			if (content) {
+				rawBytes += Buffer.byteLength(content, "utf8");
 				parts.push(`<!-- layer: ${layer.kind} (${layer.dir}) -->\n${content}`);
 			}
 		}
 		const text = parts.join("\n\n");
-		const bytes = Buffer.byteLength(text, "utf8");
-		planes[plane] = { text, bytes, health: healthOf(bytes, LIMITS[plane]) };
+		planes[plane] = { text, bytes: rawBytes, health: healthOf(rawBytes, LIMITS[plane]) };
 	}
 
 	// Collect pending episodes from unified log.jsonl (+ legacy episodes.jsonl) across layers
@@ -313,17 +314,52 @@ export function admitEpisodeWithDecision(
 	return { action, filePath: planePath, planeHealth: after.planes[plane].health };
 }
 
+/**
+ * Cache-stable prompt section builder: contains ONLY admitted planes (spirit/mind/body),
+ * never dynamic pending episode counts so logging an episode never busts the prompt cache.
+ */
+export function buildMemoryPromptSection(m: ComposedMemory): string {
+	const blocks: string[] = [
+		`Memory repo: ${m.resolved.writeTarget.dir} (repo: ${m.resolved.repoSlug})`,
+		"Auto-learning: when you verify a non-obvious command/gotcha, lock an architectural decision, disprove a dead-end, or hit a real scar, call `mem_ep` so Mush remembers across sessions.",
+	];
+
+	if (m.planes.spirit.text) blocks.push(`## SPIRIT (System 1 worldview & scars)\n${m.planes.spirit.text}`);
+	if (m.planes.mind.text) blocks.push(`## MIND (locked decisions & dead-ends)\n${m.planes.mind.text}`);
+	if (m.planes.body.text) blocks.push(`## BODY (verified operational receipts)\n${m.planes.body.text}`);
+
+	return blocks.join("\n\n");
+}
+
 function fmtBytes(n: number): string {
 	return n < 1024 ? `${n}B` : `${(n / 1024).toFixed(1)}KB`;
 }
 
 export default function memoryExtension(pi: ExtensionAPI) {
-	// Auto-learning tool: log raw evidence to episodes.jsonl (auto-committed in data repo)
+	const updateMemStatus = (ctx: { cwd: string; ui: { setStatus: (id: string, text?: string) => void } }) => {
+		const m = composeMemory(ctx.cwd);
+		const worst = worstHealth([
+			m.planes.spirit.health,
+			m.planes.mind.health,
+			m.planes.body.health,
+			m.pendingHealth,
+		]);
+		if (m.pendingEpisodes.length > 0 || worst !== "green") {
+			ctx.ui.setStatus("mem", `mem:${m.pendingEpisodes.length}ep[${worst[0]?.toUpperCase()}]`);
+		} else {
+			ctx.ui.setStatus("mem", undefined);
+		}
+	};
+
+	pi.on("session_start", (_event, ctx) => updateMemStatus(ctx));
+	pi.on("turn_end", (_event, ctx) => updateMemStatus(ctx));
+
+	// Auto-learning tool: mem_ep
 	pi.registerTool({
-		name: "log_episode",
+		name: "mem_ep",
 		label: "Log Memory Episode",
 		description:
-			"Record raw high-salience evidence (verified command/receipt, locked decision, dead-end, war story/scar, or follow-up) into the dedicated git memory repo's episodes.jsonl. Episodes are evidence, not durable memory; use /admit + eval_decision('admit-memory', 'admit', ...) + admit_memory to promote.",
+			"Record raw high-salience evidence (verified command/receipt, locked decision, dead-end, war story/scar, or follow-up) into unified log.jsonl. Episodes are evidence, not durable memory; use /mem admit + rub_eval('admit-memory', 'admit', ...) + mem_admit to promote.",
 		parameters: Type.Object({
 			kind: StringEnum(["receipt", "decision", "dead-end", "scar", "followup"] as const),
 			summary: Type.String({ description: "Concise 1-2 line summary of what happened or was verified" }),
@@ -337,6 +373,7 @@ export default function memoryExtension(pi: ExtensionAPI) {
 				evidence: params.evidence,
 				scope: params.scope,
 			});
+			updateMemStatus(ctx);
 			return {
 				content: [
 					{
@@ -349,15 +386,15 @@ export default function memoryExtension(pi: ExtensionAPI) {
 		},
 	});
 
-	// Non-optional rubric-gated admission tool
+	// Non-optional rubric-gated admission tool: mem_admit
 	pi.registerTool({
-		name: "admit_memory",
+		name: "mem_admit",
 		label: "Admit Episode to Memory",
 		description:
-			"Promote or reject a pending episode in episodes.jsonl into body.md, mind.md, or spirit.md. NON-OPTIONAL GATE: requires a live decisionId returned by eval_decision('admit-memory', 'admit', ...). Refuses RED planes until compressed.",
+			"Promote or reject a pending episode in log.jsonl into body.md, mind.md, or spirit.md. NON-OPTIONAL GATE: requires a verified decisionId returned by rub_eval('admit-memory', 'admit', ...). Refuses RED planes until compressed.",
 		parameters: Type.Object({
 			episodeId: Type.String({ description: "Episode id (e.g. ep_a1b2c3d4)" }),
-			decisionId: Type.String({ description: "Verified decisionId from eval_decision('admit-memory', 'admit', ...)" }),
+			decisionId: Type.String({ description: "Verified decisionId from rub_eval('admit-memory', 'admit', ...)" }),
 			entry: Type.Optional(Type.String({ description: "Tight markdown bullet to append (required when admitting)" })),
 			scope: Type.Optional(StringEnum(["project", "global"] as const, { description: "Default: project" })),
 		}),
@@ -369,6 +406,7 @@ export default function memoryExtension(pi: ExtensionAPI) {
 					entry: params.entry,
 					scope: params.scope,
 				});
+				updateMemStatus(ctx);
 				const msg =
 					res.action === "reject"
 						? `episode ${params.episodeId} rejected via ${params.decisionId}`
@@ -388,19 +426,10 @@ export default function memoryExtension(pi: ExtensionAPI) {
 		},
 	});
 
-	// Inject composed triad memory (spirit -> mind -> body) on every turn (cache-stable)
+	// Inject composed triad memory (spirit -> mind -> body) on every turn (strictly cache-stable)
 	pi.on("before_agent_start", (event, ctx) => {
 		const m = composeMemory(ctx.cwd);
-		const blocks: string[] = [
-			`Memory repo: ${m.resolved.writeTarget.dir} (repo: ${m.resolved.repoSlug}; pending episodes: ${m.pendingEpisodes.length} [${m.pendingHealth}])`,
-			"Auto-learning: when you verify a non-obvious command/gotcha, lock an architectural decision, disprove a dead-end, or hit a real scar, call `log_episode` so Mush remembers across sessions.",
-		];
-
-		if (m.planes.spirit.text) blocks.push(`## SPIRIT (System 1 worldview & scars)\n${m.planes.spirit.text}`);
-		if (m.planes.mind.text) blocks.push(`## MIND (locked decisions & dead-ends)\n${m.planes.mind.text}`);
-		if (m.planes.body.text) blocks.push(`## BODY (verified operational receipts)\n${m.planes.body.text}`);
-
-		event.systemPromptOptions.sections["mush-memory"] = blocks.join("\n\n");
+		event.systemPromptOptions.sections["mush-memory"] = buildMemoryPromptSection(m);
 	});
 
 	// Log compaction boundary as an episode so history is preserved in git even across compaction
@@ -418,96 +447,95 @@ export default function memoryExtension(pi: ExtensionAPI) {
 		return undefined;
 	});
 
-	// /mem — inspect layers, green/yellow/red plane sizes, and pending episodes
+	// /mem — unified short-word memory command (/mem [ls | add <ep|body|mind|spirit> [@global] <note> | admit])
 	pi.registerCommand("mem", {
-		description: "Show Mush triad memory layers, green/yellow/red sizes, and pending episodes",
-		handler: async (_args, ctx) => {
-			const m = composeMemory(ctx.cwd);
-			const lines = [
-				`MUSH MEMORY (${m.resolved.repoSlug})`,
-				`  write target: ${m.resolved.writeTarget.dir}`,
-				`  layers:       ${m.resolved.layers.map((l) => `${l.kind}:${l.dir}`).join("\n                ")}`,
-				`  spirit:       ${fmtBytes(m.planes.spirit.bytes)} / ${fmtBytes(LIMITS.spirit.yellow)}y ${fmtBytes(LIMITS.spirit.red)}r [${m.planes.spirit.health.toUpperCase()}]`,
-				`  mind:         ${fmtBytes(m.planes.mind.bytes)} / ${fmtBytes(LIMITS.mind.yellow)}y ${fmtBytes(LIMITS.mind.red)}r [${m.planes.mind.health.toUpperCase()}]`,
-				`  body:         ${fmtBytes(m.planes.body.bytes)} / ${fmtBytes(LIMITS.body.yellow)}y ${fmtBytes(LIMITS.body.red)}r [${m.planes.body.health.toUpperCase()}]`,
-				`  pending eps:  ${m.pendingEpisodes.length} / ${LIMITS.pendingEpisodes.yellow}y ${LIMITS.pendingEpisodes.red}r [${m.pendingHealth.toUpperCase()}]`,
-			];
-			const worst = worstHealth([
-				m.planes.spirit.health,
-				m.planes.mind.health,
-				m.planes.body.health,
-				m.pendingHealth,
-			]);
-			ctx.ui.notify(lines.join("\n"), healthToNotifyLevel(worst));
-		},
-	});
-
-	// /ep <kind> <summary> — manual raw episode log
-	pi.registerCommand("ep", {
-		description: "Log raw episode: /ep <receipt|decision|dead-end|scar|followup> <summary>",
+		description: "Memory: /mem [ls | add <ep|body|mind|spirit> [@global] <note> | admit]",
 		handler: async (args, ctx) => {
-			const parts = args.trim().split(/\s+/);
-			const rawKind = parts[0] as EpisodeKind | undefined;
-			const validKinds: EpisodeKind[] = ["receipt", "decision", "dead-end", "scar", "followup"];
-			let kind: EpisodeKind = "receipt";
-			let summary = args.trim();
-			if (rawKind && validKinds.includes(rawKind)) {
-				kind = rawKind;
-				summary = parts.slice(1).join(" ").trim();
-			}
-			if (!summary) {
-				ctx.ui.notify("usage: /ep [receipt|decision|dead-end|scar|followup] <summary>", "warning");
+			const raw = args.trim();
+			const [verb, ...rest] = raw ? raw.split(/\s+/) : ["ls"];
+
+			if (!raw || verb === "ls") {
+				const m = composeMemory(ctx.cwd);
+				const lines = [
+					`MUSH MEMORY (${m.resolved.repoSlug})`,
+					`  write target: ${m.resolved.writeTarget.dir}`,
+					`  layers:       ${m.resolved.layers.map((l) => `${l.kind}:${l.dir}`).join("\n                ")}`,
+					`  spirit:       ${fmtBytes(m.planes.spirit.bytes)} / ${fmtBytes(LIMITS.spirit.yellow)}y ${fmtBytes(LIMITS.spirit.red)}r [${m.planes.spirit.health.toUpperCase()}]`,
+					`  mind:         ${fmtBytes(m.planes.mind.bytes)} / ${fmtBytes(LIMITS.mind.yellow)}y ${fmtBytes(LIMITS.mind.red)}r [${m.planes.mind.health.toUpperCase()}]`,
+					`  body:         ${fmtBytes(m.planes.body.bytes)} / ${fmtBytes(LIMITS.body.yellow)}y ${fmtBytes(LIMITS.body.red)}r [${m.planes.body.health.toUpperCase()}]`,
+					`  pending eps:  ${m.pendingEpisodes.length} / ${LIMITS.pendingEpisodes.yellow}y ${LIMITS.pendingEpisodes.red}r [${m.pendingHealth.toUpperCase()}]`,
+				];
+				const worst = worstHealth([
+					m.planes.spirit.health,
+					m.planes.mind.health,
+					m.planes.body.health,
+					m.pendingHealth,
+				]);
+				ctx.ui.notify(lines.join("\n"), healthToNotifyLevel(worst));
 				return;
 			}
-			const { episode } = appendEpisode(ctx.cwd, { kind, summary, evidence: "operator /ep" });
-			ctx.ui.notify(`logged [${episode.id}] (${episode.origin}/${kind})`, "info");
-		},
-	});
 
-	// Direct operator writes: /body, /mind, /spirit
-	for (const plane of ["body", "mind", "spirit"] as const) {
-		pi.registerCommand(plane, {
-			description: `Append directly to ${plane}.md in active memory repo (prefix with @global for global layer)`,
-			handler: async (args, ctx) => {
-				const raw = args.trim();
-				if (!raw) {
-					ctx.ui.notify(`usage: /${plane} [@global] <note>`, "warning");
+			if (verb === "admit") {
+				const m = composeMemory(ctx.cwd);
+				if (m.pendingEpisodes.length === 0) {
+					ctx.ui.notify("mem admit: no pending episodes", "info");
 					return;
 				}
-				const isGlobal = raw.startsWith("@global ");
-				const entry = isGlobal ? raw.slice("@global ".length).trim() : raw;
-				const res = appendPlaneDirect(ctx.cwd, plane, entry, { scope: isGlobal ? "global" : "project" });
-				ctx.ui.notify(
-					`${plane} updated (${fmtBytes(res.bytes)} [${res.health.toUpperCase()}]) -> ${res.filePath}`,
-					healthToNotifyLevel(res.health),
+				const list = m.pendingEpisodes
+					.map((e) => `- ${e.id} [${e.origin}/${e.kind}] ${e.summary} (evidence: ${e.evidence})`)
+					.join("\n");
+				pi.sendUserMessage(
+					[
+						`[RUBRIC-GATED MEMORY ADMISSION] Review these ${m.pendingEpisodes.length} pending episode(s):`,
+						list,
+						"",
+						"For each episode:",
+						"1. Call `rub_eval` with rubric='admit-memory', decision='admit', and cited facts.",
+						"2. Call `mem_admit` with the episodeId, returned decisionId, and concise bullet entry (when admitting).",
+						"Report a tight table of episodeId | decisionId | action.",
+					].join("\n"),
 				);
-			},
-		});
-	}
-
-	// /admit — trigger rubric-gated consolidation over pending episodes.jsonl
-	pi.registerCommand("admit", {
-		description: "Run rubric-gated admission over pending episodes.jsonl",
-		handler: async (_args, ctx) => {
-			const m = composeMemory(ctx.cwd);
-			if (m.pendingEpisodes.length === 0) {
-				ctx.ui.notify("admit: no pending episodes", "info");
 				return;
 			}
-			const list = m.pendingEpisodes
-				.map((e) => `- ${e.id} [${e.origin}/${e.kind}] ${e.summary} (evidence: ${e.evidence})`)
-				.join("\n");
-			pi.sendUserMessage(
-				[
-					`[RUBRIC-GATED MEMORY ADMISSION] Review these ${m.pendingEpisodes.length} pending episode(s):`,
-					list,
-					"",
-					"For each episode:",
-					"1. Call `eval_decision` with rubric='admit-memory', decision='admit', and cited facts.",
-					"2. Call `admit_memory` with the episodeId, returned decisionId, and concise bullet entry (when admitting).",
-					"Report a tight table of episodeId | decisionId | action.",
-				].join("\n"),
-			);
+
+			if (verb === "add") {
+				const target = rest[0]?.toLowerCase();
+				const payload = rest.slice(1).join(" ").trim();
+				if (!target || !payload) {
+					ctx.ui.notify("usage: /mem add <ep|body|mind|spirit> [@global] <note>", "warning");
+					return;
+				}
+				const isGlobal = payload.startsWith("@global ");
+				const entry = isGlobal ? payload.slice("@global ".length).trim() : payload;
+				const scope = isGlobal ? "global" : "project";
+
+				if (target === "ep") {
+					const parts = entry.split(/\s+/);
+					const validKinds: EpisodeKind[] = ["receipt", "decision", "dead-end", "scar", "followup"];
+					const kind = validKinds.includes(parts[0] as EpisodeKind) ? (parts[0] as EpisodeKind) : "receipt";
+					const summary = validKinds.includes(parts[0] as EpisodeKind) ? parts.slice(1).join(" ").trim() : entry;
+					if (!summary) {
+						ctx.ui.notify("usage: /mem add ep [@global] [receipt|decision|dead-end|scar|followup] <summary>", "warning");
+						return;
+					}
+					const { episode } = appendEpisode(ctx.cwd, { kind, summary, evidence: "operator /mem add ep", scope });
+					updateMemStatus(ctx);
+					ctx.ui.notify(`logged [${episode.id}] (${episode.origin}/${kind})`, "info");
+					return;
+				}
+
+				if (target === "body" || target === "mind" || target === "spirit") {
+					const res = appendPlaneDirect(ctx.cwd, target, entry, { scope });
+					updateMemStatus(ctx);
+					ctx.ui.notify(
+						`${target} updated (${fmtBytes(res.bytes)} [${res.health.toUpperCase()}]) -> ${res.filePath}`,
+						healthToNotifyLevel(res.health),
+					);
+					return;
+				}
+			}
+
+			ctx.ui.notify("usage: /mem [ls | add <ep|body|mind|spirit> [@global] <note> | admit]", "warning");
 		},
 	});
 }

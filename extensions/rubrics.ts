@@ -497,15 +497,15 @@ export default function rubricsExtension(pi: ExtensionAPI) {
 
 		event.systemPromptOptions.sections["mush-rubrics"] = [
 			"NON-OPTIONAL DECISION LAW: Do not make non-trivial decisions (architecture forks, tradeoffs, reviews, verification verdicts, memory admissions) by LLM vibes alone.",
-			"1. If an existing rubric applies, gather cited facts and call `eval_decision`.",
-			"2. If no rubric exists yet — even for a temporary/one-off decision — create one first with `define_rubric` (scope: 'tmp' | 'global' | 'project'), let the harness verify it GREEN, then call `eval_decision`.",
+			"1. If an existing rubric applies, gather cited facts and call `rub_eval`.",
+			"2. If no rubric exists yet — even for a temporary/one-off decision — create one first with `rub_put` (scope: 'tmp' | 'global' | 'project'), let the harness verify it GREEN, then call `rub_eval`.",
 			"3. Cite the returned `decisionId`, matched row, and facts in your answer.",
 			"Available rubrics:",
 			list || "(none)",
 		].join("\n");
 	});
 
-	// Non-optional settle gate: when /decide mode is active, refuse to settle until eval_decision ran
+	// Non-optional settle gate: when /rub decide is active, refuse to settle until rub_eval ran
 	pi.on("agent_before_settle", async (event) => {
 		if (!requireDecisionThisRun) return;
 		if (evaluatedThisRun) {
@@ -524,7 +524,7 @@ export default function rubricsExtension(pi: ExtensionAPI) {
 					type: "custom_message",
 					customType: "rubric-gate",
 					content:
-						"RUBRIC GATE BLOCKED SETTLE: This is a /decide turn and no deterministic `eval_decision` was executed. Call `define_rubric` (if no rubric covers this question) and then `eval_decision` with cited facts before answering.",
+						"RUBRIC GATE BLOCKED SETTLE: This is a `/rub decide` turn and no deterministic `rub_eval` was executed. Call `rub_put` (if no rubric covers this question) and then `rub_eval` with cited facts before answering.",
 					display: false,
 				},
 			],
@@ -536,16 +536,16 @@ export default function rubricsExtension(pi: ExtensionAPI) {
 		requireDecisionThisRun = false;
 	});
 
-	// Tool 1: define_rubric — create or evolve a validated Markdown rubric (refuses RED tables)
+	// Tool 1: rub_put — create or evolve a validated Markdown rubric (refuses RED tables)
 	pi.registerTool({
-		name: "define_rubric",
-		label: "Define Rubric",
+		name: "rub_put",
+		label: "Put Rubric",
 		description:
-			"Create or evolve a Markdown rubric with ## Facts and ## Decision: tables. Mechanically runs zero-LLM coverage & enum validation and rejects RED tables. Use scope='tmp' for one-off decisions, 'global' for reusable operator rubrics, or 'project' for repo-local rubrics.",
+			"Create or evolve a Markdown rubric with ## Facts and ## Decision: tables. Mechanically runs zero-LLM coverage & enum validation and rejects RED tables. Use scope='tmp' for one-off decisions, 'global' for reusable operator rubrics, or 'project' for project-scoped rubrics (stored in memory repo, never in code repo).",
 		parameters: Type.Object({
 			name: Type.String({ description: "Short slug name (e.g. 'cache-strategy', 'deploy-go')" }),
 			scope: StringEnum(["tmp", "global", "project"] as const, {
-				description: "Where to store: tmp (temporary decision), global (reusable), project (repo-local)",
+				description: "Where to store: tmp (temporary decision), global (reusable), project (project memory repo)",
 			}),
 			markdown: Type.String({
 				description: "Full Markdown containing ## Facts table and at least one ## Decision: <name> table",
@@ -568,7 +568,7 @@ export default function rubricsExtension(pi: ExtensionAPI) {
 			} catch (err) {
 				const msg = err instanceof Error ? err.message : String(err);
 				return {
-					content: [{ type: "text", text: `define_rubric rejected: ${msg}` }],
+					content: [{ type: "text", text: `rub_put rejected: ${msg}` }],
 					details: { error: msg },
 					isError: true,
 				};
@@ -576,12 +576,12 @@ export default function rubricsExtension(pi: ExtensionAPI) {
 		},
 	});
 
-	// Tool 2: eval_decision — deterministic table evaluator + ledger recorder
+	// Tool 2: rub_eval — deterministic table evaluator + unified log.jsonl recorder
 	pi.registerTool({
-		name: "eval_decision",
+		name: "rub_eval",
 		label: "Eval Decision Table",
 		description:
-			"Evaluate a deterministic Markdown decision table from a Mush rubric (or one you just created with define_rubric). Provide typed facts + a short evidence string per fact; TypeScript evaluates the table, logs a decisionId, and returns the exact matched row.",
+			"Evaluate a deterministic Markdown decision table from a Mush rubric (or one you just created with rub_put). Provide typed facts + a short evidence string per fact; TypeScript evaluates the table, logs a decisionId to log.jsonl, and returns the exact matched row.",
 		parameters: Type.Object({
 			rubric: Type.String({ description: "Rubric name (e.g. 'admit-memory', 'finding', 'verify') or file path" }),
 			decision: Type.String({ description: "Decision table name after '## Decision:' (e.g. 'admit', 'verdict')" }),
@@ -603,7 +603,7 @@ export default function rubricsExtension(pi: ExtensionAPI) {
 					content: [
 						{
 							type: "text",
-							text: `rubric "${params.rubric}" not found (available: ${names}). Create one first with define_rubric.`,
+							text: `rubric "${params.rubric}" not found (available: ${names}). Create one first with rub_put.`,
 						},
 					],
 					details: { error: "not_found" },
@@ -626,7 +626,7 @@ export default function rubricsExtension(pi: ExtensionAPI) {
 			} catch (err) {
 				const msg = err instanceof Error ? err.message : String(err);
 				return {
-					content: [{ type: "text", text: `eval_decision error: ${msg}` }],
+					content: [{ type: "text", text: `rub_eval error: ${msg}` }],
 					details: { error: msg },
 					isError: true,
 				};
@@ -634,31 +634,17 @@ export default function rubricsExtension(pi: ExtensionAPI) {
 		},
 	});
 
-	// /decide <question> — non-optional rubric-gated decision turn
-	pi.registerCommand("decide", {
-		description: "Force a non-optional rubric-backed decision (blocks settle until eval_decision runs)",
+	// /rub — unified short-word rubric command (/rub [ls | <name> | ck [path] | decide <question>])
+	pi.registerCommand("rub", {
+		description: "Rubrics: /rub [ls | <name> | ck [path] | decide <question>]",
 		handler: async (args, ctx) => {
-			const q = args.trim();
-			if (!q) {
-				ctx.ui.notify("usage: /decide <decision question>", "warning");
-				return;
-			}
-			requireDecisionThisRun = true;
-			pi.sendUserMessage(
-				`[RUBRIC-GATED DECISION] ${q}\n\nUse an existing rubric or call define_rubric (scope: tmp|global|project) to formulate one first, then call eval_decision with cited facts. Do not decide by vibes.`,
-			);
-		},
-	});
+			const raw = args.trim();
+			const [verb, ...rest] = raw ? raw.split(/\s+/) : ["ls"];
 
-	// /rubric [name] — list or display rubrics
-	pi.registerCommand("rubric", {
-		description: "List available rubrics or print a rubric (/rubric [name])",
-		handler: async (args, ctx) => {
-			const rubrics = discoverRubrics(ctx.cwd);
-			const name = args.trim();
-			if (!name) {
+			if (!raw || verb === "ls") {
+				const rubrics = discoverRubrics(ctx.cwd);
 				if (rubrics.size === 0) {
-					ctx.ui.notify("rubrics: none found", "warning");
+					ctx.ui.notify("rub: none found", "warning");
 					return;
 				}
 				const lines = [...rubrics.values()].map((r) => {
@@ -669,53 +655,65 @@ export default function rubricsExtension(pi: ExtensionAPI) {
 				ctx.ui.notify(["Rubrics:", ...lines].join("\n"), "info");
 				return;
 			}
-			const r = rubrics.get(name);
+
+			if (verb === "ck" || verb === "check") {
+				const target = rest.join(" ").trim();
+				const targets: ParsedRubric[] = [];
+				if (!target) {
+					targets.push(...discoverRubrics(ctx.cwd).values());
+				} else {
+					const resolved = path.resolve(ctx.cwd, target);
+					if (!fs.existsSync(resolved)) {
+						ctx.ui.notify(`rub ck: path not found: ${resolved}`, "error");
+						return;
+					}
+					if (fs.statSync(resolved).isDirectory()) {
+						for (const f of fs
+							.readdirSync(resolved)
+							.filter((x) => x.endsWith(".md"))
+							.sort()) {
+							const full = path.join(resolved, f);
+							targets.push(parseRubric(fs.readFileSync(full, "utf8"), full));
+						}
+					} else {
+						targets.push(parseRubric(fs.readFileSync(resolved, "utf8"), resolved));
+					}
+				}
+
+				const levels: Health[] = [];
+				const lines: string[] = [];
+				for (const r of targets) {
+					const res = checkRubric(r);
+					levels.push(res.level);
+					lines.push(`[${res.level.toUpperCase()}] ${r.name} (${r.decisions.size} table${r.decisions.size === 1 ? "" : "s"})`);
+					for (const e of res.errors) lines.push(`  ERR:  ${e}`);
+					for (const w of res.warnings) lines.push(`  WARN: ${w}`);
+				}
+				ctx.ui.notify(lines.join("\n") || "rub ck: no rubrics found", healthToNotifyLevel(worstHealth(levels)));
+				return;
+			}
+
+			if (verb === "decide") {
+				const q = rest.join(" ").trim();
+				if (!q) {
+					ctx.ui.notify("usage: /rub decide <question>", "warning");
+					return;
+				}
+				requireDecisionThisRun = true;
+				pi.sendUserMessage(
+					`[RUBRIC-GATED DECISION] ${q}\n\nUse an existing rubric or call rub_put (scope: tmp|global|project) to formulate one first, then call rub_eval with cited facts. Do not decide by vibes.`,
+				);
+				return;
+			}
+
+			// Otherwise treat arg as rubric name to display
+			const rubrics = discoverRubrics(ctx.cwd);
+			const r = rubrics.get(raw);
 			if (!r) {
-				ctx.ui.notify(`rubric "${name}" not found (available: ${[...rubrics.keys()].join(", ")})`, "warning");
+				ctx.ui.notify(`rub "${raw}" not found (available: ${[...rubrics.keys()].join(", ")})`, "warning");
 				return;
 			}
 			ctx.ui.notify(`${r.sourcePath}\n\n${r.raw}`, "info");
-		},
-	});
-
-	// /check [path] — zero-LLM static verification of decision tables
-	pi.registerCommand("check", {
-		description: "Zero-LLM check of rubric decision tables (/check [file|dir])",
-		handler: async (args, ctx) => {
-			const target = args.trim();
-			const targets: ParsedRubric[] = [];
-
-			if (!target) {
-				targets.push(...discoverRubrics(ctx.cwd).values());
-			} else {
-				const resolved = path.resolve(ctx.cwd, target);
-				if (!fs.existsSync(resolved)) {
-					ctx.ui.notify(`check: path not found: ${resolved}`, "error");
-					return;
-				}
-				if (fs.statSync(resolved).isDirectory()) {
-					for (const f of fs
-						.readdirSync(resolved)
-						.filter((x) => x.endsWith(".md"))
-						.sort()) {
-						const full = path.join(resolved, f);
-						targets.push(parseRubric(fs.readFileSync(full, "utf8"), full));
-					}
-				} else {
-					targets.push(parseRubric(fs.readFileSync(resolved, "utf8"), resolved));
-				}
-			}
-
-			const levels: Health[] = [];
-			const lines: string[] = [];
-			for (const r of targets) {
-				const res = checkRubric(r);
-				levels.push(res.level);
-				lines.push(`[${res.level.toUpperCase()}] ${r.name} (${r.decisions.size} table${r.decisions.size === 1 ? "" : "s"})`);
-				for (const e of res.errors) lines.push(`  ERR:  ${e}`);
-				for (const w of res.warnings) lines.push(`  WARN: ${w}`);
-			}
-			ctx.ui.notify(lines.join("\n") || "check: no rubrics found", healthToNotifyLevel(worstHealth(levels)));
 		},
 	});
 }

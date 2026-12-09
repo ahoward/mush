@@ -145,86 +145,69 @@ export default function mushExtension(pi: ExtensionAPI) {
 		event.systemPromptOptions.sections["mush-voice"] = VOICE_PROMPTS[voiceMode];
 	});
 
-	// /mush — harness status & self-modification map
-	pi.registerCommand("mush", {
-		description: "Show Mush harness status, paths, and active mode",
-		handler: async (_args, ctx) => {
-			const keySet = Boolean(process.env.GEMINI_API_KEY);
-			ctx.ui.notify(
-				[
-					"MUSH — ahoward self-modifying Pi harness",
-					`  home:       ${MUSH_ROOT}`,
-					`  extensions: mush.ts, vim-editor.ts, xenv.ts, rubrics.ts, memory.ts, fly.ts`,
-					`  skills:     ${path.join(MUSH_ROOT, "skills")}`,
-					`  themes:     ${path.join(MUSH_ROOT, "themes")}`,
-					`  mode:       ${voiceMode} (/mode terse|wild|robotic)`,
-					`  model:      ${ctx.model?.provider ?? "mush"}/${ctx.model?.id ?? "gemini-4-neon"}`,
-					`  key:        ${keySet ? "GEMINI_API_KEY set" : "GEMINI_API_KEY missing"}`,
-					"  reload:     /reload after any self-edit",
-				].join("\n"),
-				"info",
-			);
-		},
-	});
-
-	// /mode — switch voice mode live
-	pi.registerCommand("mode", {
-		description: "Switch Mush voice mode: terse (default), wild, robotic",
+	// /set — unified settings & status command (/set [mode <m> | theme [t] | vim])
+	pi.registerCommand("set", {
+		description: "Settings & status: /set [mode terse|wild|robotic | theme [name] | vim]",
 		handler: async (args, ctx) => {
-			const arg = args.trim().toLowerCase();
-			if (!arg) {
-				ctx.ui.notify(`mode: ${voiceMode} (options: terse | wild | robotic)`, "info");
+			const raw = args.trim();
+			const [key, ...rest] = raw ? raw.split(/\s+/) : [];
+			const val = rest.join(" ").trim();
+
+			if (!key) {
+				const keySet = Boolean(process.env.GEMINI_API_KEY);
+				ctx.ui.notify(
+					[
+						"MUSH — self-evolving Pi harness",
+						`  home:       ${MUSH_ROOT}`,
+						`  commands:   /mem · /rub · /fly · /env · /set`,
+						`  tools:      mem_ep · mem_admit · rub_put · rub_eval`,
+						`  mode:       ${voiceMode} (/set mode terse|wild|robotic)`,
+						`  model:      ${ctx.model?.provider ?? "mush"}/${ctx.model?.id ?? "gemini-4-neon"}`,
+						`  key:        ${keySet ? "GEMINI_API_KEY set" : "GEMINI_API_KEY missing"}`,
+						"  reload:     /reload after any self-edit",
+					].join("\n"),
+					"info",
+				);
 				return;
 			}
-			if (arg === "terse" || arg === "wild" || arg === "robotic") {
-				voiceMode = arg;
-				updateStatus(ctx);
-				ctx.ui.notify(`mode -> ${voiceMode}`, "info");
-			} else {
-				ctx.ui.notify(`unknown mode "${arg}" — use: terse | wild | robotic`, "warning");
-			}
-		},
-	});
 
-	// /theme — list or switch themes live
-	pi.registerCommand("theme", {
-		description: "List or switch Pi theme live (e.g. /theme mush-alaska, /theme system)",
-		handler: async (args, ctx) => {
-			const name = args.trim();
-			const available = ctx.ui.getAllThemes().map((t) => t.name);
-			if (!name) {
-				ctx.ui.notify(`themes: ${available.join(", ")}`, "info");
-				return;
-			}
-			const res = ctx.ui.setTheme(name);
-			if (res.success) {
-				ctx.ui.notify(`theme -> ${name}`, "info");
-			} else {
-				ctx.ui.notify(`theme failed: ${res.error} (available: ${available.join(", ")})`, "error");
-			}
-		},
-	});
-
-	// /diff — quick working tree summary
-	pi.registerCommand("diff", {
-		description: "Show git status -s and diff --stat for cwd",
-		handler: async (_args, ctx) => {
-			try {
-				const status = execSync("git status -s", { cwd: ctx.cwd, stdio: ["ignore", "pipe", "pipe"] })
-					.toString()
-					.trim();
-				const stat = execSync("git diff --stat", { cwd: ctx.cwd, stdio: ["ignore", "pipe", "pipe"] })
-					.toString()
-					.trim();
-				if (!status && !stat) {
-					ctx.ui.notify("git: clean", "info");
+			if (key === "mode") {
+				const arg = val.toLowerCase();
+				if (!arg) {
+					ctx.ui.notify(`mode: ${voiceMode} (options: terse | wild | robotic)`, "info");
 					return;
 				}
-				const out = [status && `status:\n${status}`, stat && `diff:\n${stat}`].filter(Boolean).join("\n\n");
-				ctx.ui.notify(out, "info");
-			} catch {
-				ctx.ui.notify("git: not a repository", "warning");
+				if (arg === "terse" || arg === "wild" || arg === "robotic") {
+					voiceMode = arg;
+					updateStatus(ctx);
+					ctx.ui.notify(`mode -> ${voiceMode}`, "info");
+				} else {
+					ctx.ui.notify(`unknown mode "${arg}" — use: terse | wild | robotic`, "warning");
+				}
+				return;
 			}
+
+			if (key === "theme") {
+				const available = ctx.ui.getAllThemes().map((t) => t.name);
+				if (!val) {
+					ctx.ui.notify(`themes: ${available.join(", ")}`, "info");
+					return;
+				}
+				const res = ctx.ui.setTheme(val);
+				if (res.success) {
+					ctx.ui.notify(`theme -> ${val}`, "info");
+				} else {
+					ctx.ui.notify(`theme failed: ${res.error} (available: ${available.join(", ")})`, "error");
+				}
+				return;
+			}
+
+			if (key === "vim") {
+				pi.events.emit("mush:vim-toggle", ctx);
+				return;
+			}
+
+			ctx.ui.notify(`unknown setting "${key}" — use: /set [mode|theme|vim]`, "warning");
 		},
 	});
 }

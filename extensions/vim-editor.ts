@@ -827,32 +827,10 @@ export default function vimEditorExtension(pi: ExtensionAPI) {
 					ctx.ui.setEditorComponent(undefined);
 					setTerminalCursorColor("reset");
 					ctx.ui.notify("vim: disabled (run /vim to re-enable)", "info");
-				} else if (
-					[
-						"reload",
-						"mush",
-						"mode",
-						"diff",
-						"theme",
-						"xenv",
-						"rubric",
-						"check",
-						"decide",
-						"mem",
-						"ep",
-						"body",
-						"mind",
-						"spirit",
-						"admit",
-						"fly",
-					].includes(verb ?? "")
-				) {
+				} else if (["reload", "mem", "rub", "fly", "env", "set"].includes(verb ?? "")) {
 					pi.sendUserMessage(`/${exCmd}`, { expandPromptTemplates: true });
 				} else {
-					ctx.ui.notify(
-						`vim: unknown ex command :${verb} (try :w :reload :fly :mem :admit :decide :rubric :check :xenv :mode :theme :diff :vim)`,
-						"warning",
-					);
+					ctx.ui.notify(`vim: unknown ex command :${verb} (try :w :reload :mem :rub :fly :env :set :vim)`, "warning");
 				}
 			});
 
@@ -875,18 +853,16 @@ export default function vimEditorExtension(pi: ExtensionAPI) {
 		setTerminalCursorColor("reset");
 	});
 
-	pi.registerCommand("vim", {
-		description: "Toggle hardcore Vim modal editor on/off",
-		handler: async (_args, ctx) => {
-			enabled = !enabled;
-			if (enabled) {
-				installEditor(ctx);
-				ctx.ui.notify("vim: ON (Esc=NORMAL, i=INSERT, :w=submit)", "info");
-			} else {
-				ctx.ui.setEditorComponent(undefined);
-				setTerminalCursorColor("reset");
-				ctx.ui.notify("vim: OFF (standard editor)", "info");
-			}
-		},
+	pi.events.on("mush:vim-toggle", (data) => {
+		const ctx = data as ExtensionContext;
+		enabled = !enabled;
+		if (enabled) {
+			installEditor(ctx);
+			ctx.ui.notify("vim: ON (Esc=NORMAL, i=INSERT, :w=submit)", "info");
+		} else {
+			ctx.ui.setEditorComponent(undefined);
+			setTerminalCursorColor("reset");
+			ctx.ui.notify("vim: OFF (standard editor)", "info");
+		}
 	});
 }
