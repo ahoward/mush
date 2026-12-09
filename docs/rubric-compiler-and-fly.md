@@ -1,9 +1,9 @@
-# Mush — Rubric Tree, System One Compiler & `/fly` Autopilot (Pass 1)
+# Mush — Rubric Tree, System One Compiler & `/fly` Autopilot
 
 > **tl;dr;** Plain `.md` rubrics organized in an `ima`-style inheritance tree (`root → category → leaf`) compile 1-to-1 into Pi's native System One `classify()` API (Cloudflare **Clef** primary) + zero-LLM decision tables. A research-first **`rubric-author`** skill interviews you to bootstrap/refine leaves; **`/fly`** runs true full-auto step-to-step under that compiled lens until `done`, `bail`, exhaustion, or a real `1/2/3` one-handed fork.
 
-**Status:** Pass 1 (design doc for iteration — no code yet).  
-**Related issues:** [#4 Vim-Style Folding TUI](https://github.com/ahoward/mush/issues/4) · [#5 In-Process Web Server / Transceiver](https://github.com/ahoward/mush/issues/5).
+**Status:** Spec for [#6](https://github.com/ahoward/mush/issues/6) and [#7](https://github.com/ahoward/mush/issues/7) — builds directly on the [#10](https://github.com/ahoward/mush/issues/10) consolidation (`lib/roots.ts`, unified `log.jsonl`, `lib/status.ts`).  
+**Related:** [#4 Vim Folds](https://github.com/ahoward/mush/issues/4) · [#5 Web Transceiver](https://github.com/ahoward/mush/issues/5) · [#8 Storage](https://github.com/ahoward/mush/issues/8) · [#9 Harness Composition (`3way`)](https://github.com/ahoward/mush/issues/9).
 
 ---
 
@@ -181,20 +181,20 @@ Built on native Pi TUI primitives (`ctx.ui.setFooter`, `ctx.ui.setWidget`, `Cust
    ╰────────────────────────────────────────────────────────────────────────────────────╯
    ```
 3. **One-Handed Fork Controls (when paused on `ask_human`):**
+   Bound inside `VimEditor` (or a dedicated modal overlay — never colliding with Vim normal-mode `0`/`e`/`d` motions):
    - `1` / `2` / `3` — pick option & immediately resume full-auto
    - `Enter` — accept recommended default (`*`)
    - `d` — zoom into raw diff / full details
    - `e` — edit the mission rubric in `$EDITOR` (Vim) and recompile live
    - `0` / `Esc` — **oh-shit bail** + print git rollback anchor
 
-*(Future UI layers sharing the exact same mission state model: [#4 Vim-Style Folding TUI](https://github.com/ahoward/mush/issues/4) and [#5 In-Process Web Server / Multitasking Transceiver](https://github.com/ahoward/mush/issues/5).)*
+*(Shared foundation from [#10](https://github.com/ahoward/mush/issues/10): `/fly` is the sole owner of `agent_before_settle` — `/decide` is 1-step `/fly` — and mission events append to unified `log.jsonl`, which also feeds [#4 Folds](https://github.com/ahoward/mush/issues/4), [#5 Web UI](https://github.com/ahoward/mush/issues/5), and [#9 Harness Composition](https://github.com/ahoward/mush/issues/9).)*
 
 ---
 
-## 7. Open Questions for Pass 2 (before any code)
+## 7. Implementation Notes & Remaining Checks
 
-1. **Cloudflare Clef auth wiring:** Pi's `cloudflare-workers-ai` provider reads `CLOUDFLARE_API_KEY` + `CLOUDFLARE_ACCOUNT_ID` (from env or `xenv`), whereas `wrangler` stores OAuth locally. Should Mush's Clef wiring read `CLOUDFLARE_API_KEY`/`CLOUDFLARE_ACCOUNT_ID` directly (via env/`xenv`), or also auto-resolve from `wrangler` if present?
-2. **State snapshot size for Clef:** What's the cleanest default payload we pass into `classify({ state })` at each `/fly` step — `{ goal, lens, invariants, last_tldr, git_diff_stat, last_test_output }` (compact, fast, cheap), plus an optional diff body slice when `diff < 30KB`?
-3. **Build order when you green-light code:**
-   - **Step A:** Upgrade `extensions/rubrics.ts` to Rubric Tree + Compiler (`root.md`, `WAIVE [id]`, `bool`/`choice`/`score` → Pi `classify()` with Clef + challenger fallback) + `skills/rubric-author/SKILL.md`.
-   - **Step B:** Build `extensions/fly.ts` (`/fly` full-auto state machine + Cockpit Footer + Mission HUD + one-handed `1`/`2`/`3`/`0` controls).
+1. **Prerequisite (`#10`):** Land `lib/roots.ts`, `lib/log.ts`, `lib/status.ts`, and short `/mem` `/rub` `/fly` `/env` `/set` commands first so `#6` and `#7` have zero duplicate plumbing.
+2. **Cloudflare Clef auth:** Pi's `cloudflare-workers-ai` provider uses `CLOUDFLARE_API_KEY` + `CLOUDFLARE_ACCOUNT_ID` (via env or `xenv`). Verify live auth before enabling Clef default; fall back cleanly to model-supplied facts when unset.
+3. **State snapshot budget for Clef:** Keep `{ goal, lens, invariants, waivers, last_tldr, git_diff_stat, last_test_output }` tight; include diff body only when `< 30KB`.
+4. **Build sequence:** `#10` Consolidation → `#6` Rubric Tree + Clef Compiler + `rubric-author` → `#7` `/fly` + Cockpit HUD → `#9` Harness Composition (`3way`).
