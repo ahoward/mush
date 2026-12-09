@@ -15,6 +15,8 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { execSync } from "node:child_process";
+import { appendLog, makeId } from "../lib/log.ts";
+import { resolveRoots } from "../lib/roots.ts";
 import { type Health, healthOf } from "../lib/status.ts";
 import { appendEpisode } from "./memory.ts";
 import {
@@ -212,6 +214,35 @@ export default function flyExtension(pi: ExtensionAPI) {
 		].join("\n");
 	});
 
+	const logFlyEvent = (
+		cwd: string,
+		m: FlyMission,
+		ev: "start" | "step" | "pause" | "complete" | "bail",
+		detail?: string,
+	) => {
+		try {
+			const roots = resolveRoots(cwd);
+			appendLog(
+				roots.project,
+				{
+					kind: "fly",
+					id: makeId("fly"),
+					ts: new Date().toISOString(),
+					origin: roots.repoSlug,
+					rubric: m.rubric,
+					goal: m.goal,
+					step: m.step,
+					event: ev,
+					decisionId: m.lastDecisionId,
+					detail,
+				},
+				{ commit: false },
+			);
+		} catch {
+			// never block autopilot on log IO
+		}
+	};
+
 	// Deterministic autopilot driver on agent_before_settle
 	pi.on("agent_before_settle", async (event, ctx) => {
 		if (!mission || mission.status !== "flying") return;
@@ -231,6 +262,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 		}
 
 		if (mission.status === "complete") {
+			logFlyEvent(ctx.cwd, mission, "complete");
 			try {
 				appendEpisode(ctx.cwd, {
 					kind: "receipt",
@@ -245,8 +277,15 @@ export default function flyExtension(pi: ExtensionAPI) {
 		}
 
 		if (mission.status === "bailed") {
+			logFlyEvent(ctx.cwd, mission, "bail", mission.bailReason);
 			mission = null;
 			return;
+		}
+
+		if (mission.status === "paused_fork") {
+			logFlyEvent(ctx.cwd, mission, "pause");
+		} else if (outcome.shouldContinue) {
+			logFlyEvent(ctx.cwd, mission, "step");
 		}
 
 		if (outcome.shouldContinue && outcome.prompt) {

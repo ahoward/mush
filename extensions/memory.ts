@@ -16,10 +16,10 @@
 
 import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Type } from "typebox";
+import { appendLog, getPendingEpisodes, makeId } from "../lib/log.ts";
 import {
 	commitMemoryFiles,
 	detectRepoIdentity,
@@ -134,17 +134,19 @@ export function composeMemory(cwd: string, memRoot?: string): ComposedMemory {
 		planes[plane] = { text, bytes, health: healthOf(bytes, LIMITS[plane]) };
 	}
 
-	// Collect pending episodes from active write target + global
-	const seenIds = new Set<string>();
-	const pendingEpisodes: Episode[] = [];
-	for (const dir of [resolved.globalTarget.dir, resolved.writeTarget.dir]) {
-		for (const ep of readEpisodesFile(dir)) {
-			if (ep.admitted === false && !seenIds.has(ep.id)) {
-				seenIds.add(ep.id);
-				pendingEpisodes.push(ep);
-			}
-		}
-	}
+	// Collect pending episodes from unified log.jsonl (+ legacy episodes.jsonl) across layers
+	const pendingEpisodes: Episode[] = getPendingEpisodes([
+		resolved.globalTarget.dir,
+		resolved.writeTarget.dir,
+	]).map((ep) => ({
+		id: ep.id,
+		ts: ep.ts,
+		origin: ep.origin,
+		kind: ep.kind,
+		summary: ep.summary,
+		evidence: ep.evidence,
+		admitted: false,
+	}));
 
 	return {
 		resolved,
@@ -159,24 +161,34 @@ export function appendEpisode(
 	input: { kind: EpisodeKind; summary: string; evidence: string; scope?: "project" | "global" },
 	memRoot?: string,
 ): { episode: Episode; filePath: string } {
-	const resolved = resolveMemoryLayers(cwd, memRoot);
-	const target = input.scope === "global" ? resolved.globalTarget : resolved.writeTarget;
-	ensureMemoryGitRepo(target.gitRepo);
-	fs.mkdirSync(target.dir, { recursive: true });
+	const roots = resolveRoots(cwd, { memRoot });
+	const target = input.scope === "global" ? roots.global : roots.project;
 
 	const episode: Episode = {
-		id: `ep_${crypto.randomBytes(4).toString("hex")}`,
+		id: makeId("ep"),
 		ts: new Date().toISOString(),
-		origin: input.scope === "global" ? "global" : resolved.repoSlug,
+		origin: input.scope === "global" ? "global" : roots.repoSlug,
 		kind: input.kind,
 		summary: input.summary.trim(),
 		evidence: input.evidence.trim(),
 		admitted: false,
 	};
 
-	const filePath = path.join(target.dir, "episodes.jsonl");
-	fs.appendFileSync(filePath, JSON.stringify(episode) + "\n", "utf8");
-	commitMemoryFiles(target.gitRepo, [filePath], `episode(${episode.origin}/${episode.kind}): ${episode.summary.slice(0, 60)}`);
+	const filePath = appendLog(
+		target,
+		{
+			kind: "ep",
+			id: episode.id,
+			ts: episode.ts,
+			origin: episode.origin,
+			epKind: episode.kind,
+			summary: episode.summary,
+			evidence: episode.evidence,
+		},
+		{
+			commitMsg: `episode(${episode.origin}/${episode.kind}): ${episode.summary.slice(0, 60)}`,
+		},
+	);
 	return { episode, filePath };
 }
 
@@ -207,40 +219,17 @@ export function appendPlaneDirect(
 	return { filePath, bytes: composed.planes[plane].bytes, health: composed.planes[plane].health };
 }
 
-function markEpisodeStatus(dir: string, episodeId: string, status: true | "rejected", decisionId: string): string | null {
-	const filePath = path.join(dir, "episodes.jsonl");
-	if (!fs.existsSync(filePath)) return null;
-	const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/).filter((l) => l.trim().length > 0);
-	let updated = false;
-	const nextLines = lines.map((line) => {
-		try {
-			const ep = JSON.parse(line) as Episode;
-			if (ep.id === episodeId) {
-				ep.admitted = status;
-				ep.decisionId = decisionId;
-				updated = true;
-				return JSON.stringify(ep);
-			}
-		} catch {
-			// keep line as-is
-		}
-		return line;
-	});
-	if (!updated) return null;
-	fs.writeFileSync(filePath, nextLines.join("\n") + "\n", "utf8");
-	return filePath;
-}
-
 /**
  * Non-optional rubric-gated admission:
- * Requires a live decisionId issued by eval_decision("admit-memory", "admit", ...).
+ * Requires a verified decisionId issued by eval_decision("admit-memory", "admit", ...)
+ * (loaded from RAM or unified log.jsonl on disk so it survives /reload).
  */
 export function admitEpisodeWithDecision(
 	cwd: string,
 	params: { episodeId: string; decisionId: string; entry?: string; scope?: "project" | "global" },
 	memRoot?: string,
 ): { action: string; filePath?: string; planeHealth?: Health } {
-	const decision = getRecordedDecision(params.decisionId);
+	const decision = getRecordedDecision(params.decisionId, { cwd, memRoot });
 	if (!decision) {
 		throw new Error(
 			`admit_memory rejected: unknown decisionId "${params.decisionId}". Run eval_decision("admit-memory", "admit", ...) first.`,
@@ -253,19 +242,24 @@ export function admitEpisodeWithDecision(
 	}
 
 	const action = String(decision.result);
+	const roots = resolveRoots(cwd, { memRoot });
 	const composed = composeMemory(cwd, memRoot);
-	const target = params.scope === "global" ? composed.resolved.globalTarget : composed.resolved.writeTarget;
+	const target = params.scope === "global" ? roots.global : roots.project;
 
 	if (action === "reject") {
-		const epPath =
-			markEpisodeStatus(target.dir, params.episodeId, "rejected", params.decisionId) ||
-			markEpisodeStatus(composed.resolved.globalTarget.dir, params.episodeId, "rejected", params.decisionId);
-		if (epPath) {
-			const gitRepo = epPath.startsWith(composed.resolved.globalTarget.dir)
-				? composed.resolved.globalTarget.gitRepo
-				: target.gitRepo;
-			commitMemoryFiles(gitRepo, [epPath], `reject(${params.episodeId}) via ${params.decisionId}`);
-		}
+		appendLog(
+			target,
+			{
+				kind: "ep_status",
+				id: makeId("st"),
+				ts: new Date().toISOString(),
+				origin: target.kind === "global" ? "global" : roots.repoSlug,
+				episodeId: params.episodeId,
+				status: "rejected",
+				decisionId: params.decisionId,
+			},
+			{ commitMsg: `reject(${params.episodeId}) via ${params.decisionId}` },
+		);
 		return { action };
 	}
 
@@ -295,16 +289,25 @@ export function admitEpisodeWithDecision(
 	fs.mkdirSync(target.dir, { recursive: true });
 	const planePath = path.join(target.dir, `${plane}.md`);
 	const date = new Date().toISOString().slice(0, 10);
-	const header = fs.existsSync(planePath) ? "" : `# ${plane} (${params.scope === "global" ? "global" : composed.resolved.repoSlug})\n\n`;
+	const header = fs.existsSync(planePath) ? "" : `# ${plane} (${params.scope === "global" ? "global" : roots.repoSlug})\n\n`;
 	const bullet = text.startsWith("-") ? text : `- [${date}] ${text} (${params.decisionId})`;
 	fs.appendFileSync(planePath, `${header}${bullet}\n`, "utf8");
 
-	const epPath =
-		markEpisodeStatus(target.dir, params.episodeId, true, params.decisionId) ||
-		markEpisodeStatus(composed.resolved.globalTarget.dir, params.episodeId, true, params.decisionId);
+	const logPath = appendLog(
+		target,
+		{
+			kind: "ep_status",
+			id: makeId("st"),
+			ts: new Date().toISOString(),
+			origin: target.kind === "global" ? "global" : roots.repoSlug,
+			episodeId: params.episodeId,
+			status: "admitted",
+			decisionId: params.decisionId,
+		},
+		{ commit: false },
+	);
 
-	const toCommit = [planePath, ...(epPath ? [epPath] : [])];
-	commitMemoryFiles(target.gitRepo, toCommit, `admit(${plane}/${params.episodeId}) via ${params.decisionId}`);
+	commitMemoryFiles(target.gitRepo, [planePath, logPath], `admit(${plane}/${params.episodeId}) via ${params.decisionId}`);
 
 	const after = composeMemory(cwd, memRoot);
 	return { action, filePath: planePath, planeHealth: after.planes[plane].health };

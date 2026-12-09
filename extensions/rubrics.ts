@@ -20,6 +20,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Type } from "typebox";
+import { appendLog, findDecisionInDirs } from "../lib/log.ts";
 import { commitMemoryFiles, getDefaultMemoryRoot, MUSH_ROOT, resolveRoots } from "../lib/roots.ts";
 import { type Health, healthToNotifyLevel, worstHealth } from "../lib/status.ts";
 
@@ -70,13 +71,40 @@ export interface EvalResult {
 	evidence: Record<string, string>;
 }
 
-// In-process verified decision ledger so downstream tools (e.g. admit_memory)
-// and /fly can mechanically inspect real rubric decisions.
+// In-process cache backed by unified log.jsonl on disk (survives /reload & restarts)
 const liveDecisions = new Map<string, EvalResult>();
 const liveDecisionHistory: EvalResult[] = [];
 
-export function getRecordedDecision(decisionId: string): EvalResult | undefined {
-	return liveDecisions.get(decisionId);
+export function clearLiveDecisionCache(): void {
+	liveDecisions.clear();
+	liveDecisionHistory.length = 0;
+}
+
+export function getRecordedDecision(
+	decisionId: string,
+	opts: { cwd?: string; memRoot?: string } = {},
+): EvalResult | undefined {
+	const cached = liveDecisions.get(decisionId);
+	if (cached) return cached;
+
+	const roots = resolveRoots(opts.cwd ?? process.cwd(), { memRoot: opts.memRoot });
+	const disk = findDecisionInDirs(decisionId, [roots.project.dir, roots.global.dir]);
+	if (!disk) return undefined;
+
+	const hydrated: EvalResult = {
+		decisionId: disk.id,
+		ts: disk.ts,
+		rubric: disk.rubric,
+		decision: disk.decision,
+		outputCol: disk.outputCol,
+		hit: disk.hit,
+		result: disk.result,
+		matchedRows: disk.matchedRows,
+		facts: disk.facts,
+		evidence: disk.evidence,
+	};
+	liveDecisions.set(hydrated.decisionId, hydrated);
+	return hydrated;
 }
 
 export function getLatestDecision(filter?: { rubric?: string; decision?: string; sinceIndex?: number }): {
@@ -418,13 +446,37 @@ export function writeValidatedRubric(
 	return { filePath, check, parsed };
 }
 
-function appendDecisionLedger(res: EvalResult) {
+export function persistDecision(
+	res: EvalResult,
+	opts: { cwd?: string; memRoot?: string; scope?: "global" | "project"; commit?: boolean } = {},
+): string | null {
 	try {
-		const dir = path.join(getDefaultMemoryRoot(), "global");
-		fs.mkdirSync(dir, { recursive: true });
-		fs.appendFileSync(path.join(dir, "decisions.jsonl"), JSON.stringify(res) + "\n", "utf8");
+		const roots = resolveRoots(opts.cwd ?? process.cwd(), { memRoot: opts.memRoot });
+		const target = opts.scope === "project" ? roots.project : roots.global;
+		return appendLog(
+			target,
+			{
+				kind: "dec",
+				id: res.decisionId,
+				ts: res.ts,
+				origin: target.kind === "global" ? "global" : roots.repoSlug,
+				rubric: res.rubric,
+				decision: res.decision,
+				outputCol: res.outputCol,
+				hit: res.hit,
+				result: res.result,
+				matchedRows: res.matchedRows,
+				facts: res.facts,
+				evidence: res.evidence,
+			},
+			{
+				commit: opts.commit ?? false,
+				commitMsg: `decision(${res.rubric}::${res.decision}): ${res.decisionId}`,
+			},
+		);
 	} catch {
 		// Never fail a decision on ledger IO
+		return null;
 	}
 }
 
@@ -562,7 +614,7 @@ export default function rubricsExtension(pi: ExtensionAPI) {
 			try {
 				const res = evaluateDecision(parsed, params.decision, params.facts, params.evidence);
 				evaluatedThisRun = true;
-				appendDecisionLedger(res);
+				persistDecision(res, { cwd: ctx.cwd, scope: "global", commit: true });
 				const summary = [
 					`[${res.decisionId}] ${res.rubric} :: ${res.decision} → ${res.outputCol} = ${JSON.stringify(res.result)} (row ${res.matchedRows.join(",")})`,
 					...Object.entries(res.facts).map(([k, v]) => `  - ${k}=${v} (${res.evidence[k]})`),
