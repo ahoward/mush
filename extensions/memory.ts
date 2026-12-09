@@ -16,22 +16,25 @@
 
 import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { Type } from "typebox";
+import {
+	commitMemoryFiles,
+	detectRepoIdentity,
+	ensureMemoryGitRepo,
+	type MemoryLayerRef,
+	resolveRoots,
+} from "../lib/roots.ts";
+import { type Health, healthOf, healthToNotifyLevel, type Threshold, worstHealth } from "../lib/status.ts";
 import { getRecordedDecision } from "./rubrics.ts";
+
+export { commitMemoryFiles, detectRepoIdentity, ensureMemoryGitRepo, healthOf };
+export type { Health, Threshold };
 
 export type Plane = "spirit" | "mind" | "body";
 export type EpisodeKind = "receipt" | "decision" | "dead-end" | "scar" | "followup";
-export type Health = "green" | "yellow" | "red";
-
-export interface Threshold {
-	yellow: number;
-	red: number;
-}
 
 export const LIMITS: Record<Plane | "pendingEpisodes", Threshold> = {
 	spirit: { yellow: 8 * 1024, red: 16 * 1024 },
@@ -39,12 +42,6 @@ export const LIMITS: Record<Plane | "pendingEpisodes", Threshold> = {
 	body: { yellow: 16 * 1024, red: 32 * 1024 },
 	pendingEpisodes: { yellow: 25, red: 50 },
 };
-
-export function healthOf(value: number, limit: Threshold): Health {
-	if (value >= limit.red) return "red";
-	if (value >= limit.yellow) return "yellow";
-	return "green";
-}
 
 export interface Episode {
 	id: string;
@@ -57,16 +54,10 @@ export interface Episode {
 	decisionId?: string;
 }
 
-export interface MemoryLayer {
-	kind: "global" | "central-project" | "sibling-project" | "repo-local";
-	dir: string;
-	gitRepo?: string;
-}
-
 export interface ResolvedMemory {
 	memRoot: string;
 	repoSlug: string;
-	layers: MemoryLayer[];
+	layers: MemoryLayerRef[];
 	writeTarget: { dir: string; gitRepo: string };
 	globalTarget: { dir: string; gitRepo: string };
 }
@@ -78,106 +69,15 @@ export interface ComposedMemory {
 	pendingHealth: Health;
 }
 
-function runGit(cwd: string, args: string[]): string | null {
-	try {
-		return execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "ignore"] })
-			.toString("utf8")
-			.trim();
-	} catch {
-		return null;
-	}
-}
-
-export function detectRepoIdentity(cwd: string): { gitRoot?: string; repoSlug: string; repoBase: string } {
-	const gitRoot = runGit(cwd, ["rev-parse", "--show-toplevel"]) || undefined;
-	const baseDir = gitRoot || path.resolve(cwd);
-	const repoBase = path.basename(baseDir);
-
-	if (gitRoot) {
-		const remote = runGit(gitRoot, ["remote", "get-url", "origin"]);
-		if (remote) {
-			const m = remote.match(/[:/]([^/:]+)\/([^/]+?)(?:\.git)?$/);
-			if (m) {
-				return { gitRoot, repoSlug: `${m[1]}/${m[2]}`, repoBase: m[2]! };
-			}
-		}
-	}
-	return { gitRoot, repoSlug: `local/${repoBase}`, repoBase };
-}
-
-export function resolveMemoryLayers(
-	cwd: string,
-	memRoot = process.env.MUSH_MEMORY || path.join(os.homedir(), "gh/ahoward/mush-memory"),
-): ResolvedMemory {
-	const resolvedMemRoot = path.resolve(memRoot);
-	const { gitRoot, repoSlug, repoBase } = detectRepoIdentity(cwd);
-
-	const globalDir = path.join(resolvedMemRoot, "global");
-	const centralProjDir = path.join(resolvedMemRoot, "repos", repoSlug);
-
-	const layers: MemoryLayer[] = [
-		{ kind: "global", dir: globalDir, gitRepo: resolvedMemRoot },
-		{ kind: "central-project", dir: centralProjDir, gitRepo: resolvedMemRoot },
-	];
-
-	let writeTarget = { dir: centralProjDir, gitRepo: resolvedMemRoot };
-
-	// Optional dedicated sibling <project>-memory repo next to the project root
-	const projectBase = gitRoot || path.resolve(cwd);
-	const siblingDir = path.join(path.dirname(projectBase), `${repoBase}-memory`);
-	if (siblingDir !== resolvedMemRoot && fs.existsSync(siblingDir) && fs.statSync(siblingDir).isDirectory()) {
-		layers.push({ kind: "sibling-project", dir: siblingDir, gitRepo: siblingDir });
-		writeTarget = { dir: siblingDir, gitRepo: siblingDir };
-	}
-
-	// Optional repo-local .mush/ shared overrides (read-only layer)
-	const repoLocalDir = path.join(projectBase, ".mush");
-	if (fs.existsSync(repoLocalDir) && fs.statSync(repoLocalDir).isDirectory()) {
-		layers.push({ kind: "repo-local", dir: repoLocalDir });
-	}
-
+export function resolveMemoryLayers(cwd: string, memRoot?: string): ResolvedMemory {
+	const roots = resolveRoots(cwd, { memRoot });
 	return {
-		memRoot: resolvedMemRoot,
-		repoSlug,
-		layers,
-		writeTarget,
-		globalTarget: { dir: globalDir, gitRepo: resolvedMemRoot },
+		memRoot: roots.memRoot,
+		repoSlug: roots.repoSlug,
+		layers: roots.memoryLayers,
+		writeTarget: { dir: roots.project.dir, gitRepo: roots.project.gitRepo },
+		globalTarget: { dir: roots.global.dir, gitRepo: roots.global.gitRepo },
 	};
-}
-
-export function ensureMemoryGitRepo(repoDir: string) {
-	fs.mkdirSync(repoDir, { recursive: true });
-	const gitignorePath = path.join(repoDir, ".gitignore");
-	if (!fs.existsSync(gitignorePath)) {
-		fs.writeFileSync(
-			gitignorePath,
-			"# Derived Phase 3 SQLite + vector indexes (rebuildable from git)\nbrane.db*\n*.db\n*.db-wal\n*.db-shm\n*.sqlite*\n",
-			"utf8",
-		);
-	}
-	if (!fs.existsSync(path.join(repoDir, ".git"))) {
-		runGit(repoDir, ["init", "-q"]);
-		// Ensure local identity exists even in clean CI/temp environments
-		if (!runGit(repoDir, ["config", "user.name"])) {
-			runGit(repoDir, ["config", "user.name", "mush"]);
-		}
-		if (!runGit(repoDir, ["config", "user.email"])) {
-			runGit(repoDir, ["config", "user.email", "mush@local"]);
-		}
-		runGit(repoDir, ["add", ".gitignore"]);
-		runGit(repoDir, ["commit", "-q", "-m", "init mush memory data repo"]);
-	}
-}
-
-export function commitMemoryFiles(repoDir: string, absPaths: string[], message: string) {
-	ensureMemoryGitRepo(repoDir);
-	const rels = absPaths.map((p) => path.relative(repoDir, p)).filter((r) => !r.startsWith(".."));
-	if (rels.length === 0) return;
-	runGit(repoDir, ["add", "--", ...rels]);
-	const status = runGit(repoDir, ["status", "--porcelain", "--", ...rels]);
-	if (status) {
-		runGit(repoDir, ["commit", "-q", "-m", message, "--", ...rels]);
-	}
 }
 
 /** Organic ima/ro reader: merges <plane>.md + sorted <plane>/*.md */
@@ -529,12 +429,13 @@ export default function memoryExtension(pi: ExtensionAPI) {
 				`  body:         ${fmtBytes(m.planes.body.bytes)} / ${fmtBytes(LIMITS.body.yellow)}y ${fmtBytes(LIMITS.body.red)}r [${m.planes.body.health.toUpperCase()}]`,
 				`  pending eps:  ${m.pendingEpisodes.length} / ${LIMITS.pendingEpisodes.yellow}y ${LIMITS.pendingEpisodes.red}r [${m.pendingHealth.toUpperCase()}]`,
 			];
-			const worst = [m.planes.spirit.health, m.planes.mind.health, m.planes.body.health, m.pendingHealth].includes("red")
-				? "error"
-				: [m.planes.spirit.health, m.planes.mind.health, m.planes.body.health, m.pendingHealth].includes("yellow")
-					? "warning"
-					: "info";
-			ctx.ui.notify(lines.join("\n"), worst);
+			const worst = worstHealth([
+				m.planes.spirit.health,
+				m.planes.mind.health,
+				m.planes.body.health,
+				m.pendingHealth,
+			]);
+			ctx.ui.notify(lines.join("\n"), healthToNotifyLevel(worst));
 		},
 	});
 
@@ -575,7 +476,7 @@ export default function memoryExtension(pi: ExtensionAPI) {
 				const res = appendPlaneDirect(ctx.cwd, plane, entry, { scope: isGlobal ? "global" : "project" });
 				ctx.ui.notify(
 					`${plane} updated (${fmtBytes(res.bytes)} [${res.health.toUpperCase()}]) -> ${res.filePath}`,
-					res.health === "red" ? "error" : res.health === "yellow" ? "warning" : "info",
+					healthToNotifyLevel(res.health),
 				);
 			},
 		});

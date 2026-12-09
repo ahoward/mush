@@ -113,12 +113,12 @@ try {
 		/RED/,
 	);
 
-	// 5. Sibling <project>-memory repo takes precedence as write target
+	// 5. Sibling <project>-memory repo takes precedence as project layer + write target
 	const siblingDir = path.join(tmpBase, "demo-app-memory");
 	fs.mkdirSync(siblingDir, { recursive: true });
 	const resolvedWithSibling = resolveMemoryLayers(projDir, memRoot);
 	assert.equal(resolvedWithSibling.writeTarget.dir, siblingDir);
-	assert.ok(resolvedWithSibling.layers.some((l) => l.kind === "sibling-project"));
+	assert.ok(resolvedWithSibling.layers.some((l) => l.kind === "project" && l.isSibling === true));
 
 	console.log("memory tests: PASS (git auto-commit, organic merge, rubric gate, RED cap, sibling repo)");
 } finally {

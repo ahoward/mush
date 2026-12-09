@@ -12,11 +12,12 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { healthToNotifyLevel, type OptionalHealth } from "../lib/status.ts";
 
-export type Health = "none" | "green" | "yellow" | "red";
+export type Health = OptionalHealth;
 
 export interface XenvState {
-	level: Health;
+	level: OptionalHealth;
 	vaultDir?: string;
 	envs: string[];
 	envName?: string;
@@ -365,7 +366,7 @@ export default function xenvExtension(pi: ExtensionAPI) {
 			]
 				.filter(Boolean)
 				.join("\n");
-			ctx.ui.notify(out, s.level === "red" ? "error" : s.level === "yellow" ? "warning" : "info");
+			ctx.ui.notify(out, healthToNotifyLevel(s.level));
 		},
 	});
 }

@@ -15,6 +15,7 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { execSync } from "node:child_process";
+import { type Health, healthOf } from "../lib/status.ts";
 import { appendEpisode } from "./memory.ts";
 import {
 	checkRubric,
@@ -164,8 +165,8 @@ export default function flyExtension(pi: ExtensionAPI) {
 			ctx.ui.setStatus("fly", undefined);
 			return;
 		}
-		const health =
-			mission.status === "paused_fork" || mission.step >= mission.softSteps ? "YELLOW" : "GREEN";
+		const stepHealth: Health = healthOf(mission.step, { yellow: mission.softSteps, red: mission.hardSteps + 1 });
+		const health = (mission.status === "paused_fork" ? "yellow" : stepHealth).toUpperCase();
 		const last = mission.lastDecisionId ? `${mission.lastAction} (${mission.lastDecisionId})` : "starting";
 		const tag = mission.status === "paused_fork" ? "PAUSED FORK (reply 1/2/3)" : `step ${mission.step}/${mission.hardSteps}`;
 		ctx.ui.setStatus("fly", `FLY:${mission.rubric} ${mission.step}/${mission.hardSteps}[${health[0]}]`);

@@ -18,12 +18,10 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
-
-const MUSH_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+import { commitMemoryFiles, getDefaultMemoryRoot, MUSH_ROOT, resolveRoots } from "../lib/roots.ts";
+import { type Health, healthToNotifyLevel, worstHealth } from "../lib/status.ts";
 
 export interface FactDef {
 	name: string;
@@ -54,7 +52,7 @@ export interface ParsedRubric {
 }
 
 export interface CheckResult {
-	level: "green" | "yellow" | "red";
+	level: Health;
 	errors: string[];
 	warnings: string[];
 }
@@ -362,37 +360,13 @@ export function evaluateDecision(
 	return result;
 }
 
-export function getDefaultMemoryRoot(): string {
-	return process.env.MUSH_MEMORY || path.join(os.homedir(), "gh/ahoward/mush-memory");
-}
+export { getDefaultMemoryRoot };
 
-function collectRubricDirs(cwd: string, mushRoot = MUSH_ROOT): string[] {
-	const dirs: string[] = [];
-	dirs.push(path.join(mushRoot, "rubrics"));
-
-	const memRoot = getDefaultMemoryRoot();
-	dirs.push(path.join(memRoot, "global", "rubrics"));
-	dirs.push(path.join(memRoot, "global", "rubrics", "tmp"));
-
-	const home = path.resolve(os.homedir());
-	const ancestors: string[] = [];
-	let dir = path.resolve(cwd);
-	while (true) {
-		const cand = path.join(dir, ".mush", "rubrics");
-		if (fs.existsSync(cand) && fs.statSync(cand).isDirectory()) {
-			ancestors.push(cand);
-		}
-		if (dir === home || dir === path.dirname(dir)) break;
-		dir = path.dirname(dir);
-	}
-	dirs.push(...ancestors.reverse());
-
-	return dirs.filter((d) => fs.existsSync(d) && fs.statSync(d).isDirectory());
-}
-
-export function discoverRubrics(cwd: string, mushRoot = MUSH_ROOT): Map<string, ParsedRubric> {
+export function discoverRubrics(cwd: string, mushRoot = MUSH_ROOT, memRoot?: string): Map<string, ParsedRubric> {
+	const roots = resolveRoots(cwd, { mushRoot, memRoot });
 	const map = new Map<string, ParsedRubric>();
-	for (const dir of collectRubricDirs(cwd, mushRoot)) {
+	for (const dir of roots.rubricDirs) {
+		if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) continue;
 		const entries = fs
 			.readdirSync(dir)
 			.filter((f) => f.endsWith(".md"))
@@ -420,14 +394,15 @@ export function writeValidatedRubric(
 		.replace(/^-+|-+$/g, "");
 	if (!slug) throw new Error("invalid rubric name");
 
-	const dir =
+	const roots = resolveRoots(cwd, { memRoot });
+	const target =
 		scope === "global"
-			? path.join(memRoot, "global", "rubrics")
+			? { dir: path.join(roots.global.dir, "rubrics"), gitRepo: roots.global.gitRepo }
 			: scope === "tmp"
-				? path.join(memRoot, "global", "rubrics", "tmp")
-				: path.join(cwd, ".mush", "rubrics");
+				? { dir: path.join(roots.global.dir, "rubrics", "tmp"), gitRepo: roots.global.gitRepo }
+				: { dir: path.join(roots.project.dir, "rubrics"), gitRepo: roots.project.gitRepo };
 
-	const filePath = path.join(dir, `${slug}.md`);
+	const filePath = path.join(target.dir, `${slug}.md`);
 	const parsed = parseRubric(markdown, filePath);
 	const check = checkRubric(parsed);
 	if (check.level === "red") {
@@ -437,8 +412,9 @@ export function writeValidatedRubric(
 		throw new Error(`rubric "${slug}" must include at least one ## Facts and ## Decision: table`);
 	}
 
-	fs.mkdirSync(dir, { recursive: true });
+	fs.mkdirSync(target.dir, { recursive: true });
 	fs.writeFileSync(filePath, markdown.trimEnd() + "\n", "utf8");
+	commitMemoryFiles(target.gitRepo, [filePath], `rubric(${scope}/${slug}): save validated rubric`);
 	return { filePath, check, parsed };
 }
 
@@ -678,18 +654,16 @@ export default function rubricsExtension(pi: ExtensionAPI) {
 				}
 			}
 
-			let hasRed = false;
-			let hasYellow = false;
+			const levels: Health[] = [];
 			const lines: string[] = [];
 			for (const r of targets) {
 				const res = checkRubric(r);
-				if (res.level === "red") hasRed = true;
-				if (res.level === "yellow") hasYellow = true;
+				levels.push(res.level);
 				lines.push(`[${res.level.toUpperCase()}] ${r.name} (${r.decisions.size} table${r.decisions.size === 1 ? "" : "s"})`);
 				for (const e of res.errors) lines.push(`  ERR:  ${e}`);
 				for (const w of res.warnings) lines.push(`  WARN: ${w}`);
 			}
-			ctx.ui.notify(lines.join("\n") || "check: no rubrics found", hasRed ? "error" : hasYellow ? "warning" : "info");
+			ctx.ui.notify(lines.join("\n") || "check: no rubrics found", healthToNotifyLevel(worstHealth(levels)));
 		},
 	});
 }
