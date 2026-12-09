@@ -49,7 +49,7 @@ npm test && ./bin/mush --list-models
 |---|---|---|---|
 | **Memory** | `/mem` (`ls` · `add <ep\|body\|mind\|spirit> [@global] <note>` · `admit`) | `mem_ep`, `mem_admit` | Live (`~/gh/ahoward/mush-memory`, `log.jsonl`) |
 | **Rubrics** | `/rub` (`ls` · `<name>` · `ck [path]` · `decide <q>`) | `rub_put`, `rub_eval` | Live (4 shipped rubrics GREEN) |
-| **Autopilot** | `/fly` (`<rubric> [goal]` · `new <name> <goal>` · `status` · `stop`) | *(uses `rub_eval`)* | Live spike (dogfooded on `#10`) |
+| **Autopilot** | `/fly` (`<rubric> [goal]` · `new <name> <goal>` · `log [step]` · `status` · `stop`) | *(uses `rub_eval`)* | Live + `./tmp/fly/latest` flight recorder |
 | **Secrets** | `/env [name]` · automatic `bash` `spawnHook` injection | — | Live (19/19 `xenv` `vectors.json` PASS) |
 | **Settings** | `/set` (`mode terse\|wild\|robotic` · `theme [name]` · `vim`) | — | Live |
 
@@ -79,6 +79,7 @@ bin/mush                         # CLI launcher (pi -e extensions/mush.ts --them
 lib/
 ├── roots.ts                     # single outer->inner resolver + dedicated git repo helpers
 ├── log.ts                       # unified append-only log.jsonl (ep, ep_status, dec, fly, turn)
+├── flight-log.ts                # ./tmp/fly/latest human (md) + machine (jsonl/json) flight recorder
 └── status.ts                    # shared green/yellow/red health & threshold helpers
 extensions/
 ├── mush.ts                      # root composer: Gemini 4 family, voice modes, /set, status

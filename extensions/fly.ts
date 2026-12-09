@@ -15,6 +15,14 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { execSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import {
+	createFlightRecorder,
+	type FlightRecorder,
+	previewArgs,
+	type ToolTrace,
+} from "../lib/flight-log.ts";
 import { appendLog, makeId } from "../lib/log.ts";
 import { resolveRoots } from "../lib/roots.ts";
 import { type Health, healthOf } from "../lib/status.ts";
@@ -157,8 +165,31 @@ function currentGitShortHead(cwd: string): string {
 	}
 }
 
+function currentGitDiffStat(cwd: string, baseRef?: string): string {
+	try {
+		const cmd = baseRef && baseRef !== "no-git" ? `git diff --stat ${baseRef}` : "git diff --stat";
+		return execSync(cmd, { cwd, stdio: ["ignore", "pipe", "ignore"] }).toString("utf8").trim();
+	} catch {
+		return "";
+	}
+}
+
 export default function flyExtension(pi: ExtensionAPI) {
 	let mission: FlyMission | null = null;
+	let recorder: FlightRecorder | null = null;
+	let stepStartedAt = 0;
+	let stepHeadBefore = "";
+	let stepTools: ToolTrace[] = [];
+	const toolStartTimes = new Map<string, number>();
+	let lastAssistantSummary = "";
+
+	const resetStepTelemetry = (cwd: string) => {
+		stepStartedAt = Date.now();
+		stepHeadBefore = currentGitShortHead(cwd);
+		stepTools = [];
+		toolStartTimes.clear();
+		lastAssistantSummary = "";
+	};
 
 	const renderHud = (ctx: ExtensionContext) => {
 		if (!ctx.hasUI) return;
@@ -176,11 +207,62 @@ export default function flyExtension(pi: ExtensionAPI) {
 			"mush-fly",
 			[
 				`[FLY:${mission.rubric} · ${tag} · ${health}] ${mission.goal}`,
-				`  last: ${last} · rollback: git reset --hard ${mission.checkpoint} · /fly stop (or Esc)`,
+				`  last: ${last} · log: ./tmp/fly/latest · rollback: ${mission.checkpoint} · /fly stop`,
 			],
 			{ placement: "aboveEditor" },
 		);
 	};
+
+	// Live black-box tool & assistant summary capture while flying
+	pi.on("tool_call", (event) => {
+		if (!mission || !recorder || mission.status !== "flying") return;
+		const preview = previewArgs(event.input);
+		toolStartTimes.set(event.toolCallId, Date.now());
+		stepTools.push({ ts: new Date().toISOString(), tool: event.toolName, argsPreview: preview });
+		recorder.recordEvent("tool_call", {
+			step: mission.step,
+			tool: event.toolName,
+			toolCallId: event.toolCallId,
+			args: preview,
+		});
+	});
+
+	pi.on("tool_execution_end", (event) => {
+		if (!mission || !recorder || mission.status !== "flying") return;
+		const started = toolStartTimes.get(event.toolCallId);
+		const wallMs = started ? Date.now() - started : undefined;
+		toolStartTimes.delete(event.toolCallId);
+		const lastTrace = stepTools[stepTools.length - 1];
+		if (lastTrace && lastTrace.tool === event.toolName) {
+			lastTrace.isError = event.isError;
+			lastTrace.wallMs = wallMs;
+		}
+		recorder.recordEvent("tool_end", {
+			step: mission.step,
+			tool: event.toolName,
+			toolCallId: event.toolCallId,
+			isError: event.isError,
+			wallMs,
+		});
+	});
+
+	pi.on("message_end", (event) => {
+		if (!mission || !recorder || mission.status !== "flying") return;
+		if (event.message.role !== "assistant") return;
+		const content = event.message.content;
+		const text =
+			typeof content === "string"
+				? content
+				: Array.isArray(content)
+					? content
+							.filter((c): c is { type: "text"; text: string } => c.type === "text")
+							.map((c) => c.text)
+							.join("\n")
+					: "";
+		if (text.trim()) {
+			lastAssistantSummary = text.trim();
+		}
+	});
 
 	// Inject active mission lens + rules on every turn while flying (or resuming from paused_fork)
 	pi.on("before_agent_start", (event, ctx) => {
@@ -189,9 +271,10 @@ export default function flyExtension(pi: ExtensionAPI) {
 			return;
 		}
 		if (mission.status === "paused_fork") {
-			// Operator just replied to a fork -> resume full-auto!
 			mission.status = "flying";
 			mission.decisionCursor = getDecisionCount();
+			resetStepTelemetry(ctx.cwd);
+			recorder?.recordEvent("resume_fork", { step: mission.step });
 			renderHud(ctx);
 		}
 		if (mission.status !== "flying") {
@@ -205,6 +288,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 			`- Rubric: ${mission.rubric} (decision table: "next")`,
 			`- Goal: ${mission.goal}`,
 			`- Step: ${mission.step}/${mission.hardSteps} (soft warn at ${mission.softSteps}) · Rollback anchor: ${mission.checkpoint}`,
+			`- Flight log: ${recorder ? recorder.runDir : "./tmp/fly/latest"}`,
 			`- Loop rules:`,
 			`  1. Execute ONE concrete, verifiable slice of work per step.`,
 			`  2. Before finishing the step, call \`rub_eval\` with rubric="${mission.rubric}", decision="next", and cited facts.`,
@@ -234,7 +318,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 					step: m.step,
 					event: ev,
 					decisionId: m.lastDecisionId,
-					detail,
+					detail: recorder ? `${detail ? detail + " · " : ""}run=${recorder.runDir}` : detail,
 				},
 				{ commit: false },
 			);
@@ -247,6 +331,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 	pi.on("agent_before_settle", async (event, ctx) => {
 		if (!mission || mission.status !== "flying") return;
 
+		const completedStepNum = mission.step;
 		const { decision, index } = getLatestDecision({
 			rubric: mission.rubric,
 			decision: "next",
@@ -255,6 +340,27 @@ export default function flyExtension(pi: ExtensionAPI) {
 
 		const outcome = transitionFly(mission, decision, index);
 		mission = outcome.mission;
+
+		// Write human + machine step dossier to ./tmp/fly/<run-id>/steps/NN.{md,json}
+		if (recorder) {
+			try {
+				recorder.recordStep({
+					step: completedStepNum,
+					ts: new Date().toISOString(),
+					wallMs: stepStartedAt ? Date.now() - stepStartedAt : 0,
+					gitHeadBefore: stepHeadBefore || mission.checkpoint,
+					gitHeadAfter: currentGitShortHead(ctx.cwd),
+					diffStat: currentGitDiffStat(ctx.cwd),
+					tools: [...stepTools],
+					decision,
+					action: decision ? String(decision.result) : `missing_eval(${mission.fails}/${mission.hardFails})`,
+					summary: lastAssistantSummary,
+				});
+			} catch {
+				// never block autopilot on flight-log IO
+			}
+		}
+
 		renderHud(ctx);
 
 		if (outcome.notice && ctx.hasUI) {
@@ -262,23 +368,27 @@ export default function flyExtension(pi: ExtensionAPI) {
 		}
 
 		if (mission.status === "complete") {
+			recorder?.finalize("complete", `decision=${mission.lastDecisionId}`, currentGitDiffStat(ctx.cwd, mission.checkpoint));
 			logFlyEvent(ctx.cwd, mission, "complete");
 			try {
 				appendEpisode(ctx.cwd, {
 					kind: "receipt",
 					summary: `/fly complete: ${mission.rubric} — ${mission.goal} (${mission.step} steps)`,
-					evidence: `decision=${mission.lastDecisionId}, checkpoint=${mission.checkpoint}`,
+					evidence: `decision=${mission.lastDecisionId}, checkpoint=${mission.checkpoint}, run=${recorder?.runDir ?? ""}`,
 				});
 			} catch {
 				// never block completion on episode IO
 			}
 			mission = null;
+			recorder = null;
 			return;
 		}
 
 		if (mission.status === "bailed") {
+			recorder?.finalize("bailed", mission.bailReason, currentGitDiffStat(ctx.cwd, mission.checkpoint));
 			logFlyEvent(ctx.cwd, mission, "bail", mission.bailReason);
 			mission = null;
+			recorder = null;
 			return;
 		}
 
@@ -286,6 +396,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 			logFlyEvent(ctx.cwd, mission, "pause");
 		} else if (outcome.shouldContinue) {
 			logFlyEvent(ctx.cwd, mission, "step");
+			resetStepTelemetry(ctx.cwd);
 		}
 
 		if (outcome.shouldContinue && outcome.prompt) {
@@ -308,22 +419,24 @@ export default function flyExtension(pi: ExtensionAPI) {
 	pi.on("agent_settled", (event, ctx) => {
 		if (event.aborted && mission && (mission.status === "flying" || mission.status === "paused_fork")) {
 			const cp = mission.checkpoint;
+			recorder?.finalize("bailed", "aborted by operator (Esc)", currentGitDiffStat(ctx.cwd, cp));
 			mission.status = "bailed";
 			mission = null;
+			recorder = null;
 			renderHud(ctx);
 			if (ctx.hasUI) {
-				ctx.ui.notify(`FLY ABORTED (Esc). Rollback if needed: git reset --hard ${cp}`, "warning");
+				ctx.ui.notify(`FLY ABORTED (Esc). Log: ./tmp/fly/latest · Rollback: git reset --hard ${cp}`, "warning");
 			}
 		}
 	});
 
 	pi.registerCommand("fly", {
-		description: "Autopilot mode: /fly <rubric> <goal> | /fly new <name> <goal> | /fly status | /fly stop",
+		description: "Autopilot: /fly <rubric> [goal] | /fly new <name> <goal> | /fly log [step] | /fly status | /fly stop",
 		handler: async (args, ctx) => {
 			const raw = args.trim();
 			if (!raw || raw === "status") {
 				if (!mission) {
-					ctx.ui.notify("fly: idle (usage: /fly <rubric> <goal> | /fly new <name> <goal>)", "info");
+					ctx.ui.notify("fly: idle (usage: /fly <rubric> [goal] | /fly new <name> <goal> | /fly log [step])", "info");
 				} else {
 					ctx.ui.notify(
 						[
@@ -331,11 +444,33 @@ export default function flyExtension(pi: ExtensionAPI) {
 							`  goal:       ${mission.goal}`,
 							`  step:       ${mission.step}/${mission.hardSteps} (soft ${mission.softSteps})`,
 							`  checkpoint: ${mission.checkpoint}`,
+							`  flight log: ${recorder?.runDir ?? "./tmp/fly/latest"}`,
 							`  last:       ${mission.lastAction ?? "—"} (${mission.lastDecisionId ?? "—"})`,
 						].join("\n"),
 						"info",
 					);
 				}
+				return;
+			}
+
+			// /fly log [step] — inspect human-readable flight.md or steps/NN.md
+			const logMatch = raw.match(/^log(?:\s+(\d+))?$/);
+			if (logMatch) {
+				const latestDir = path.join(ctx.cwd, "tmp", "fly", "latest");
+				if (!fs.existsSync(latestDir)) {
+					ctx.ui.notify("fly log: no flights recorded yet under ./tmp/fly/", "warning");
+					return;
+				}
+				const stepArg = logMatch[1];
+				const targetFile = stepArg
+					? path.join(latestDir, "steps", `${String(Number(stepArg)).padStart(2, "0")}.md`)
+					: path.join(latestDir, "flight.md");
+				if (!fs.existsSync(targetFile)) {
+					ctx.ui.notify(`fly log: not found: ${targetFile}`, "warning");
+					return;
+				}
+				const realDir = fs.realpathSync(latestDir);
+				ctx.ui.notify(`${targetFile} (${realDir})\n\n${fs.readFileSync(targetFile, "utf8")}`, "info");
 				return;
 			}
 
@@ -345,10 +480,12 @@ export default function flyExtension(pi: ExtensionAPI) {
 					return;
 				}
 				const cp = mission.checkpoint;
+				recorder?.finalize("bailed", "stopped by operator (/fly stop)", currentGitDiffStat(ctx.cwd, cp));
 				mission.status = "bailed";
 				mission = null;
+				recorder = null;
 				renderHud(ctx);
-				ctx.ui.notify(`FLY STOPPED. Rollback if needed: git reset --hard ${cp}`, "warning");
+				ctx.ui.notify(`FLY STOPPED. Log: ./tmp/fly/latest · Rollback: git reset --hard ${cp}`, "warning");
 				return;
 			}
 
@@ -415,8 +552,21 @@ export default function flyExtension(pi: ExtensionAPI) {
 				status: "flying",
 				decisionCursor: getDecisionCount(),
 			};
+			recorder = createFlightRecorder(ctx.cwd, {
+				rubricName: rubric.name,
+				rubricRaw: rubric.raw,
+				goal,
+				checkpoint,
+				softSteps: mission.softSteps,
+				hardSteps: mission.hardSteps,
+			});
+			resetStepTelemetry(ctx.cwd);
+			logFlyEvent(ctx.cwd, mission, "start");
 			renderHud(ctx);
-			ctx.ui.notify(`FLY ENGAGED: ${mission.rubric} (checkpoint ${checkpoint}, cap ${mission.hardSteps} steps)`, "info");
+			ctx.ui.notify(
+				`FLY ENGAGED: ${mission.rubric} (checkpoint ${checkpoint}, cap ${mission.hardSteps}, log ./tmp/fly/latest)`,
+				"info",
+			);
 
 			pi.sendUserMessage(
 				`[FLY START: ${mission.rubric} · step 1/${mission.hardSteps}] Goal: ${mission.goal}\n\nExecute step 1, verify it, then call rub_eval(rubric="${mission.rubric}", decision="next", ...). Start your summary with "tl;dr;".`,

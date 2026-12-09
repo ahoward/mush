@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { type FlyMission, transitionFly } from "../extensions/fly.ts";
 import { checkRubric, discoverRubrics, evaluateDecision } from "../extensions/rubrics.ts";
+import { createFlightRecorder } from "../lib/flight-log.ts";
 
 // 1. fly-default rubric checks GREEN
 const flyDefault = discoverRubrics(process.cwd()).get("fly-default");
@@ -80,4 +85,49 @@ const oMiss2 = transitionFly(oMiss1.mission, undefined, 5);
 assert.equal(oMiss2.shouldContinue, false);
 assert.equal(oMiss2.mission.status, "bailed");
 
-console.log("fly tests: PASS (continue, yellow/red exhaustion, ask_human, complete, bail, missing-eval gate)");
+// 8. Flight recorder writes human + machine artifacts under ./tmp/fly/ without dirtying git
+const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), "mush-flylog-test-"));
+try {
+	execFileSync("git", ["init", "-q"], { cwd: tmpRepo });
+	const rec = createFlightRecorder(tmpRepo, {
+		rubricName: "fly-default",
+		rubricRaw: flyDefault.raw,
+		goal: "test black-box flight recorder",
+		checkpoint: "abc1234",
+		softSteps: 6,
+		hardSteps: 10,
+	});
+	rec.recordEvent("tool_call", { step: 1, tool: "bash", args: '{"command":"npm test"}' });
+	const { mdPath, jsonPath } = rec.recordStep({
+		step: 1,
+		ts: new Date().toISOString(),
+		wallMs: 1234,
+		gitHeadBefore: "abc1234",
+		gitHeadAfter: "def5678",
+		diffStat: "1 file changed, 10 insertions(+)",
+		tools: [{ ts: new Date().toISOString(), tool: "bash", argsPreview: '{"command":"npm test"}', wallMs: 420 }],
+		decision: decDone,
+		action: "complete",
+		summary: "tl;dr; all green",
+	});
+	rec.finalize("complete", "done", "1 file changed, 10 insertions(+)");
+
+	assert.ok(fs.existsSync(path.join(tmpRepo, "tmp/fly/latest/flight.md")));
+	assert.ok(fs.existsSync(path.join(tmpRepo, "tmp/fly/latest/rubric.md")));
+	assert.ok(fs.existsSync(path.join(tmpRepo, "tmp/fly/latest/events.jsonl")));
+	assert.ok(fs.existsSync(mdPath));
+	assert.ok(fs.existsSync(jsonPath));
+
+	const stepJson = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
+	assert.equal(stepJson.decision.decisionId, decDone.decisionId);
+	const flightMd = fs.readFileSync(rec.flightMdPath, "utf8");
+	assert.ok(flightMd.includes("COMPLETE") && flightMd.includes(decDone.decisionId));
+
+	// Must not dirty git working tree thanks to ./tmp/fly/.gitignore
+	const gitStatus = execFileSync("git", ["status", "--porcelain"], { cwd: tmpRepo }).toString().trim();
+	assert.equal(gitStatus, "", "./tmp/fly/ must be self-ignored by git");
+} finally {
+	fs.rmSync(tmpRepo, { recursive: true, force: true });
+}
+
+console.log("fly tests: PASS (continue, yellow/red exhaustion, ask_human, complete, bail, missing-eval gate, flight recorder)");
