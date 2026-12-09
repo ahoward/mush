@@ -112,9 +112,9 @@ try {
 	});
 	rec.finalize("complete", "done", "1 file changed, 10 insertions(+)");
 
-	assert.ok(fs.existsSync(path.join(tmpRepo, "tmp/fly/latest/flight.md")));
-	assert.ok(fs.existsSync(path.join(tmpRepo, "tmp/fly/latest/rubric.md")));
-	assert.ok(fs.existsSync(path.join(tmpRepo, "tmp/fly/latest/events.jsonl")));
+	assert.ok(fs.existsSync(path.join(tmpRepo, "tmp/mush/fly/latest/flight.md")));
+	assert.ok(fs.existsSync(path.join(tmpRepo, "tmp/mush/fly/latest/rubric.md")));
+	assert.ok(fs.existsSync(path.join(tmpRepo, "tmp/mush/fly/latest/events.jsonl")));
 	assert.ok(fs.existsSync(mdPath));
 	assert.ok(fs.existsSync(jsonPath));
 
@@ -123,9 +123,9 @@ try {
 	const flightMd = fs.readFileSync(rec.flightMdPath, "utf8");
 	assert.ok(flightMd.includes("COMPLETE") && flightMd.includes(decDone.decisionId));
 
-	// Must not dirty git working tree thanks to ./tmp/fly/.gitignore
+	// Must not dirty git working tree thanks to ./tmp/mush/.gitignore
 	const gitStatus = execFileSync("git", ["status", "--porcelain"], { cwd: tmpRepo }).toString().trim();
-	assert.equal(gitStatus, "", "./tmp/fly/ must be self-ignored by git");
+	assert.equal(gitStatus, "", "./tmp/mush/ must be self-ignored by git");
 } finally {
 	fs.rmSync(tmpRepo, { recursive: true, force: true });
 }

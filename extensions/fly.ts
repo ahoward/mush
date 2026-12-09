@@ -207,7 +207,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 			"mush-fly",
 			[
 				`[FLY:${mission.rubric} · ${tag} · ${health}] ${mission.goal}`,
-				`  last: ${last} · log: ./tmp/fly/latest · rollback: ${mission.checkpoint} · /fly stop`,
+				`  last: ${last} · log: ./tmp/mush/fly/latest · rollback: ${mission.checkpoint} · /fly stop`,
 			],
 			{ placement: "aboveEditor" },
 		);
@@ -288,7 +288,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 			`- Rubric: ${mission.rubric} (decision table: "next")`,
 			`- Goal: ${mission.goal}`,
 			`- Step: ${mission.step}/${mission.hardSteps} (soft warn at ${mission.softSteps}) · Rollback anchor: ${mission.checkpoint}`,
-			`- Flight log: ${recorder ? recorder.runDir : "./tmp/fly/latest"}`,
+			`- Flight log: ${recorder ? recorder.runDir : "./tmp/mush/fly/latest"}`,
 			`- Loop rules:`,
 			`  1. Execute ONE concrete, verifiable slice of work per step.`,
 			`  2. Before finishing the step, call \`rub_eval\` with rubric="${mission.rubric}", decision="next", and cited facts.`,
@@ -425,7 +425,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 			recorder = null;
 			renderHud(ctx);
 			if (ctx.hasUI) {
-				ctx.ui.notify(`FLY ABORTED (Esc). Log: ./tmp/fly/latest · Rollback: git reset --hard ${cp}`, "warning");
+				ctx.ui.notify(`FLY ABORTED (Esc). Log: ./tmp/mush/fly/latest · Rollback: git reset --hard ${cp}`, "warning");
 			}
 		}
 	});
@@ -444,7 +444,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 							`  goal:       ${mission.goal}`,
 							`  step:       ${mission.step}/${mission.hardSteps} (soft ${mission.softSteps})`,
 							`  checkpoint: ${mission.checkpoint}`,
-							`  flight log: ${recorder?.runDir ?? "./tmp/fly/latest"}`,
+							`  flight log: ${recorder?.runDir ?? "./tmp/mush/fly/latest"}`,
 							`  last:       ${mission.lastAction ?? "—"} (${mission.lastDecisionId ?? "—"})`,
 						].join("\n"),
 						"info",
@@ -456,9 +456,9 @@ export default function flyExtension(pi: ExtensionAPI) {
 			// /fly log [step] — inspect human-readable flight.md or steps/NN.md
 			const logMatch = raw.match(/^log(?:\s+(\d+))?$/);
 			if (logMatch) {
-				const latestDir = path.join(ctx.cwd, "tmp", "fly", "latest");
+				const latestDir = path.join(ctx.cwd, "tmp", "mush", "fly", "latest");
 				if (!fs.existsSync(latestDir)) {
-					ctx.ui.notify("fly log: no flights recorded yet under ./tmp/fly/", "warning");
+					ctx.ui.notify("fly log: no flights recorded yet under ./tmp/mush/fly/", "warning");
 					return;
 				}
 				const stepArg = logMatch[1];
@@ -485,7 +485,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 				mission = null;
 				recorder = null;
 				renderHud(ctx);
-				ctx.ui.notify(`FLY STOPPED. Log: ./tmp/fly/latest · Rollback: git reset --hard ${cp}`, "warning");
+				ctx.ui.notify(`FLY STOPPED. Log: ./tmp/mush/fly/latest · Rollback: git reset --hard ${cp}`, "warning");
 				return;
 			}
 
@@ -564,7 +564,7 @@ export default function flyExtension(pi: ExtensionAPI) {
 			logFlyEvent(ctx.cwd, mission, "start");
 			renderHud(ctx);
 			ctx.ui.notify(
-				`FLY ENGAGED: ${mission.rubric} (checkpoint ${checkpoint}, cap ${mission.hardSteps}, log ./tmp/fly/latest)`,
+				`FLY ENGAGED: ${mission.rubric} (checkpoint ${checkpoint}, cap ${mission.hardSteps}, log ./tmp/mush/fly/latest)`,
 				"info",
 			);
 

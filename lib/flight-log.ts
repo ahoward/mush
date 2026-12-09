@@ -1,7 +1,7 @@
 /**
  * flight-log — Human- and machine-readable black-box Flight Recorder for /fly
  *
- * Writes to <cwd>/tmp/fly/<run-id>/ (with <cwd>/tmp/fly/.gitignore = "*" so code repos stay spotless):
+ * Writes to <cwd>/tmp/mush/fly/<run-id>/ (with <cwd>/tmp/mush/.gitignore = "*" so code repos stay spotless):
  *   - flight.md       live human-readable flight report (updated after every step)
  *   - events.jsonl    live machine-readable event stream (tail -f | jq)
  *   - rubric.md       exact snapshot of the governing rubric
@@ -84,19 +84,20 @@ export function createFlightRecorder(
 		hardSteps: number;
 	},
 ): FlightRecorder {
-	const baseDir = path.join(cwd, "tmp", "fly");
+	const mushTmpDir = path.join(cwd, "tmp", "mush");
+	const baseDir = path.join(mushTmpDir, "fly");
 	const runId = makeRunId(init.rubricName);
 	const runDir = path.join(baseDir, runId);
 	const stepsDir = path.join(runDir, "steps");
 	fs.mkdirSync(stepsDir, { recursive: true });
 
-	// Self-ignore so ./tmp/fly/ never dirties git status in any repo
-	const giPath = path.join(baseDir, ".gitignore");
+	// Self-ignore so ./tmp/mush/ never dirties git status in any repo
+	const giPath = path.join(mushTmpDir, ".gitignore");
 	if (!fs.existsSync(giPath)) {
 		fs.writeFileSync(giPath, "*\n", "utf8");
 	}
 
-	// Update ./tmp/fly/latest symlink
+	// Update ./tmp/mush/fly/latest symlink
 	const latestLink = path.join(baseDir, "latest");
 	try {
 		fs.rmSync(latestLink, { force: true });
