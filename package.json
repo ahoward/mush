@@ -4,7 +4,7 @@
   "description": "Mush — ahoward's self-modifying Pi coding harness (Vim modal editor, secrets guard, Gemini 4)",
   "type": "module",
   "scripts": {
-    "test": "node tests/test-xenv.ts && node tests/test-rubrics.ts && node tests/test-memory.ts"
+    "test": "node tests/test-xenv.ts && node tests/test-rubrics.ts && node tests/test-memory.ts && node tests/test-fly.ts"
   },
   "bin": {
     "mush": "./bin/mush"

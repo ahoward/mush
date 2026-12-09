@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { execSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import flyExtension from "./fly.ts";
 import memoryExtension from "./memory.ts";
 import rubricsExtension from "./rubrics.ts";
 import vimEditorExtension from "./vim-editor.ts";
@@ -63,6 +64,7 @@ export default function mushExtension(pi: ExtensionAPI) {
 	xenvExtension(pi);
 	rubricsExtension(pi);
 	memoryExtension(pi);
+	flyExtension(pi);
 
 	let voiceMode: VoiceMode = "terse";
 
@@ -152,7 +154,7 @@ export default function mushExtension(pi: ExtensionAPI) {
 				[
 					"MUSH — ahoward self-modifying Pi harness",
 					`  home:       ${MUSH_ROOT}`,
-					`  extensions: mush.ts, vim-editor.ts, xenv.ts, rubrics.ts, memory.ts`,
+					`  extensions: mush.ts, vim-editor.ts, xenv.ts, rubrics.ts, memory.ts, fly.ts`,
 					`  skills:     ${path.join(MUSH_ROOT, "skills")}`,
 					`  themes:     ${path.join(MUSH_ROOT, "themes")}`,
 					`  mode:       ${voiceMode} (/mode terse|wild|robotic)`,

@@ -73,11 +73,30 @@ export interface EvalResult {
 }
 
 // In-process verified decision ledger so downstream tools (e.g. admit_memory)
-// can mechanically require a real rubric decisionId.
+// and /fly can mechanically inspect real rubric decisions.
 const liveDecisions = new Map<string, EvalResult>();
+const liveDecisionHistory: EvalResult[] = [];
 
 export function getRecordedDecision(decisionId: string): EvalResult | undefined {
 	return liveDecisions.get(decisionId);
+}
+
+export function getLatestDecision(filter?: { rubric?: string; decision?: string; sinceIndex?: number }): {
+	decision?: EvalResult;
+	index: number;
+} {
+	const start = filter?.sinceIndex ?? 0;
+	for (let i = liveDecisionHistory.length - 1; i >= start; i--) {
+		const d = liveDecisionHistory[i]!;
+		if (filter?.rubric && d.rubric !== filter.rubric) continue;
+		if (filter?.decision && d.decision !== filter.decision) continue;
+		return { decision: d, index: liveDecisionHistory.length };
+	}
+	return { decision: undefined, index: liveDecisionHistory.length };
+}
+
+export function getDecisionCount(): number {
+	return liveDecisionHistory.length;
 }
 
 function splitTableRow(line: string): string[] {
@@ -339,6 +358,7 @@ export function evaluateDecision(
 		evidence,
 	};
 	liveDecisions.set(result.decisionId, result);
+	liveDecisionHistory.push(result);
 	return result;
 }
 
