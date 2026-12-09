@@ -9,6 +9,58 @@
 
 import { CustomEditor, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const HISTORY_FILE = path.join(os.homedir(), ".pi", "agent", "mush-history.json");
+const MAX_HISTORY = 200;
+
+function loadSavedHistory(): string[] {
+	try {
+		if (!fs.existsSync(HISTORY_FILE)) return [];
+		const parsed = JSON.parse(fs.readFileSync(HISTORY_FILE, "utf8"));
+		return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : [];
+	} catch {
+		return [];
+	}
+}
+
+function appendSavedHistory(entry: string) {
+	const trimmed = entry.trim();
+	if (!trimmed) return;
+	try {
+		const list = loadSavedHistory().filter((x) => x !== trimmed);
+		list.push(trimmed);
+		while (list.length > MAX_HISTORY) list.shift();
+		fs.mkdirSync(path.dirname(HISTORY_FILE), { recursive: true });
+		fs.writeFileSync(HISTORY_FILE, JSON.stringify(list, null, 2) + "\n", "utf8");
+	} catch {
+		// never fail input on history IO
+	}
+}
+
+function extractSessionUserHistory(ctx: ExtensionContext): string[] {
+	const out: string[] = [];
+	try {
+		for (const entry of ctx.sessionManager.getBranch()) {
+			if (entry.type === "message" && entry.message.role === "user") {
+				const c = entry.message.content;
+				const text =
+					typeof c === "string"
+						? c
+						: Array.isArray(c)
+							? c.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n")
+							: "";
+				const trimmed = text.trim();
+				if (trimmed) out.push(trimmed);
+			}
+		}
+	} catch {
+		// ignore if sessionManager unavailable
+	}
+	return out;
+}
 
 type VimMode = "normal" | "insert" | "command";
 type Operator = "d" | "c" | "y" | null;
@@ -305,11 +357,19 @@ class VimEditor extends CustomEditor {
 
 	private executeExCommand(cmd: string) {
 		if (cmd === "w" || cmd === "x" || cmd === "wq") {
-			// Submit prompt
-			super.handleInput("\r");
+			this.submitWithHistory("\r");
 			return;
 		}
 		this.onExCommand(cmd);
+	}
+
+	private submitWithHistory(data: string) {
+		const before = this.getText().trim();
+		super.handleInput(data);
+		const after = this.getText().trim();
+		if (before && after === "") {
+			appendSavedHistory(before);
+		}
 	}
 
 	handleInput(data: string): void {
@@ -337,9 +397,13 @@ class VimEditor extends CustomEditor {
 			return;
 		}
 
-		// Insert mode: pass straight through
+		// Insert mode: pass straight through (capture submitted lines into persistent history)
 		if (this.mode === "insert") {
-			super.handleInput(data);
+			if (data === "\r" || data === "\n") {
+				this.submitWithHistory(data);
+			} else {
+				super.handleInput(data);
+			}
 			return;
 		}
 
@@ -348,7 +412,7 @@ class VimEditor extends CustomEditor {
 		// Enter in normal mode submits the prompt
 		if (data === "\r" || data === "\n") {
 			this.clearPending();
-			super.handleInput(data);
+			this.submitWithHistory(data);
 			return;
 		}
 
@@ -753,9 +817,9 @@ export default function vimEditorExtension(pi: ExtensionAPI) {
 	let enabled = true;
 
 	const installEditor = (ctx: ExtensionContext) => {
-		ctx.ui.setEditorComponent((tui, theme, kb) =>
-			new VimEditor(tui, theme, kb, (exCmd) => {
-				const [verb, ...rest] = exCmd.split(/\s+/);
+		ctx.ui.setEditorComponent((tui, theme, kb) => {
+			const editor = new VimEditor(tui, theme, kb, (exCmd) => {
+				const [verb] = exCmd.split(/\s+/);
 				if (verb === "q" || verb === "quit") {
 					ctx.ui.notify("vim: use Ctrl+D or /quit to exit", "info");
 				} else if (verb === "vim") {
@@ -790,8 +854,15 @@ export default function vimEditorExtension(pi: ExtensionAPI) {
 						"warning",
 					);
 				}
-			}),
-		);
+			});
+
+			// Seed shell-like Up/Down history from disk + current session branch (oldest -> newest)
+			const seeded = [...loadSavedHistory(), ...extractSessionUserHistory(ctx)];
+			for (const entry of seeded) {
+				editor.addToHistory(entry);
+			}
+			return editor;
+		});
 	};
 
 	pi.on("session_start", (_event, ctx) => {
